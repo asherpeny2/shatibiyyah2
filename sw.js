@@ -1,5 +1,5 @@
 /* Service Worker — يحفظ الموقع محليًّا على الآيباد والآيفون والأندرويد للعمل أوفلاين */
-const CACHE_NAME = "sd-guide-cache-v2";
+const CACHE_NAME = "sd-guide-cache-v3";
 const CORE_FILES = [
   "./",
   "./index.html",
