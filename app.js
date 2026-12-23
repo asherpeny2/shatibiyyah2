@@ -82,6 +82,9 @@
     document.querySelectorAll(".quick-btn").forEach(btn => {
       btn.classList.toggle("active", STATE.view === btn.dataset.view);
     });
+    document.querySelectorAll(".mbn-btn").forEach(btn => {
+      btn.classList.toggle("active", STATE.view === btn.dataset.mbnView);
+    });
     if (window.SD_FLASH && window.SD_FLASH.updateDueBadge) {
       window.SD_FLASH.updateDueBadge();
     }
@@ -145,6 +148,53 @@
     const matnSum = window.SD_FLASH && window.SD_FLASH.getProgressSummary ? window.SD_FLASH.getProgressSummary() : null;
     const bhSum = window.SD_BUHUR_FLASH && window.SD_BUHUR_FLASH.getProgressSummary ? window.SD_BUHUR_FLASH.getProgressSummary() : null;
 
+    // بيانات «رحلة اليوم الموحّدة» + الكلمات الصعبة + توقّع ٧ أيام
+    const nowDt = new Date();
+    const tStr = `${nowDt.getFullYear()}-${String(nowDt.getMonth() + 1).padStart(2, "0")}-${String(nowDt.getDate()).padStart(2, "0")}`;
+    let pomSessionsToday = 0;
+    let memRepsToday = 0;
+    let memRevToday = 0;
+    try {
+      const pl = JSON.parse(localStorage.getItem("sd_planner_v1") || "{}");
+      if (pl.pomodoro && pl.pomodoro.date === tStr) pomSessionsToday = pl.pomodoro.sessionsToday || 0;
+    } catch {}
+    try {
+      const ms = JSON.parse(localStorage.getItem("sd_mem_state_v1") || "{}");
+      if (ms.stats && ms.stats.todayDate === tStr) {
+        memRepsToday = ms.stats.repsToday || 0;
+        memRevToday = ms.stats.reviewsToday || 0;
+      }
+    } catch {}
+    const matnDoneToday = matnSum ? (matnSum.today.totalDone || 0) : 0;
+    const bhDoneToday = bhSum ? (bhSum.today.totalDone || 0) : 0;
+    const guidedSteps = [
+      { key: "pom", view: "planner", icon: "⏱️", title: "جلسة تركيز (Pomodoro)", meta: pomSessionsToday ? `${toArNum(pomSessionsToday)} جلسة اليوم` : "ابدأ ٣٠ د تركيز", done: pomSessionsToday > 0 },
+      { key: "mem", view: "memorize", icon: "📿", title: "حفظ المتن اليومي", meta: memRepsToday ? `${toArNum(memRepsToday)} تكرار اليوم` : "التكرار التراكمي", done: memRepsToday > 0 },
+      { key: "rev", view: "memorize", icon: "🔁", title: "ورد المراجعة اليومي", meta: memRevToday ? `${toArNum(memRevToday)} مراجعة اليوم` : "تثبيت ما حُفظ", done: memRevToday > 0 },
+      { key: "matn", view: "flashcards", icon: "⚡", title: "فلاش كاردز المتنين", meta: `${toArNum(matnDoneToday)} / ٢٥ بطاقة`, done: matnDoneToday >= 25 },
+      { key: "buhur", view: "buhur-flash", icon: "🌊", title: "فلاش كاردز البحور", meta: `${toArNum(bhDoneToday)} / ٢٥ بطاقة`, done: bhDoneToday >= 25 }
+    ];
+    const guidedDoneCount = guidedSteps.filter(s => s.done).length;
+    const guidedPct = Math.round((guidedDoneCount / guidedSteps.length) * 100);
+    const nextStep = guidedSteps.find(s => !s.done) || null;
+    const matnLeeches = (window.SD_FLASH && window.SD_FLASH.getLeeches) ? window.SD_FLASH.getLeeches().length : 0;
+    const bhLeeches = (window.SD_BUHUR_FLASH && window.SD_BUHUR_FLASH.getLeeches) ? window.SD_BUHUR_FLASH.getLeeches().length : 0;
+    let combinedForecastHtml = "";
+    if (window.SD_FLASH && window.SD_FLASH.getForecast && window.SD_FLASH.renderForecastHTML) {
+      const fM = window.SD_FLASH.getForecast(7);
+      const fB = (window.SD_BUHUR_FLASH && window.SD_BUHUR_FLASH.getForecast) ? window.SD_BUHUR_FLASH.getForecast(7) : null;
+      const mergedDays = fM.days.map((d, i) => {
+        const bCount = fB && fB.days[i] ? fB.days[i].count : 0;
+        const bOver = fB && fB.days[i] ? fB.days[i].overdue : 0;
+        return { date: d.date, label: d.label, count: d.count + bCount, overdue: d.overdue + bOver };
+      });
+      const maxC = Math.max(1, ...mergedDays.map(x => x.count));
+      const totalC = mergedDays.reduce((s, x) => s + x.count, 0);
+      if (totalC > 0) {
+        combinedForecastHtml = window.SD_FLASH.renderForecastHTML({ days: mergedDays, maxCount: maxC, total: totalC }, "📅 توقّع مراجعاتك المجمّعة (المتنين + البحور) خلال ٧ أيام");
+      }
+    }
+
     const main = document.getElementById("mainContent");
     main.innerHTML = `
       <section class="hero">
@@ -166,6 +216,9 @@
           <button class="btn btn-outline" data-view-jump="buhur-flash">🌊 فلاش كاردز البحور (${toArNum(bhDue)})</button>
           <button class="btn btn-outline" data-view-jump="buhur">📖 البحور الزاخرة (ربع بربع)</button>
           <button class="btn btn-outline" data-view-jump="planner" style="background:#fff8ed;border-color:#e6d7be;color:#7c5624">🎯 خطتي اليومية وبومودورو</button>
+          <button class="btn btn-outline" data-view-jump="halaqah" style="background:#f0f6fb;border-color:#c6d9ea;color:#13293d">🏫 الحلقات والعَرض</button>
+          <button class="btn btn-outline" data-view-jump="analytics" style="background:#faf5ff;border-color:#ddd0ee;color:#52317a">🎓 الاختبار والشهادة</button>
+          <button class="btn btn-outline" data-view-jump="explorer" style="background:#f2faf7;border-color:#b8decb;color:#1b5e46">🔍 باحث القراء والملخّص</button>
         </div>
       </section>
 
@@ -182,6 +235,38 @@
         <div class="stat-card"><div class="stat-num">${toArNum(totalBasic)}</div><div class="stat-label">سؤال تدريبي أساسي بإجابة نموذجية</div></div>
         <div class="stat-card"><div class="stat-num">${toArNum(totalEssay)}</div><div class="stat-label">تطبيق قرآني وسؤال مقالي وتحرير</div></div>
       </div>
+
+      <section class="guided-flow-card">
+        <div class="guided-flow-head">
+          <div>
+            <h2 class="guided-flow-title">🧭 رحلة اليوم الموحّدة (Guided Today's Flow)</h2>
+            <p class="guided-flow-sub">${nextStep ? `الخطوة التالية المقترحة: <strong>${nextStep.icon} ${nextStep.title}</strong>` : "ما شاء الله! أتممتَ جميع خطوات ورد اليوم الخمس 🎉"}</p>
+          </div>
+          <span class="tracker-today-pill">${toArNum(guidedDoneCount)} / ${toArNum(guidedSteps.length)} (${toArNum(guidedPct)}%)</span>
+        </div>
+        <div class="tracker-bar" style="margin:0.55rem 0 0.9rem">
+          <div class="tracker-bar-fill" style="width:${guidedPct}%;background:linear-gradient(90deg,var(--green),#2a8a6c)"></div>
+        </div>
+        <div class="guided-steps">
+          ${guidedSteps.map((st, idx) => `
+            <button type="button" class="guided-step ${st.done ? "is-done" : ""} ${nextStep && nextStep.key === st.key ? "is-next" : ""}" data-view-jump="${st.view}">
+              <span class="guided-step-num">${st.done ? "✓" : toArNum(idx + 1)}</span>
+              <span class="guided-step-body">
+                <strong>${st.icon} ${st.title}</strong>
+                <small>${st.meta}</small>
+              </span>
+            </button>
+          `).join("")}
+        </div>
+        ${(matnLeeches > 0 || bhLeeches > 0) ? `
+          <div class="leech-alert-row">
+            <span class="leech-alert-label">⚠️ بطاقات صعبة متكررة الخطأ (أُضيفت تلقائيًّا لمهامك):</span>
+            ${matnLeeches > 0 ? `<button type="button" class="leech-pill" data-view-jump="flashcards">المتنين: ${toArNum(matnLeeches)} بطاقة</button>` : ""}
+            ${bhLeeches > 0 ? `<button type="button" class="leech-pill" data-view-jump="buhur-flash">البحور: ${toArNum(bhLeeches)} كلمة</button>` : ""}
+          </div>
+        ` : ""}
+        ${combinedForecastHtml}
+      </section>
 
       ${(matnSum || bhSum) ? `
         <div class="tracker-home-grid">
@@ -708,10 +793,26 @@
     if (view !== "planner" && window.SD_PLANNER && window.SD_PLANNER.deactivate) {
       window.SD_PLANNER.deactivate();
     }
+    if (view !== "halaqah" && window.SD_HALAQAH && window.SD_HALAQAH.deactivate) {
+      window.SD_HALAQAH.deactivate();
+    }
+    if (view !== "analytics" && window.SD_ANALYTICS && window.SD_ANALYTICS.deactivate) {
+      window.SD_ANALYTICS.deactivate();
+    }
+    if (view !== "explorer" && window.SD_EXPLORER && window.SD_EXPLORER.deactivate) {
+      window.SD_EXPLORER.deactivate();
+    }
     renderSidebar();
+    try {
+      const targetHash = `#${view}`;
+      if (location.hash !== targetHash) history.replaceState(null, "", targetHash);
+    } catch {}
     const main = document.getElementById("mainContent");
     if (view === "home") renderHome();
     else if (view === "planner" && window.SD_PLANNER) window.SD_PLANNER.render(main);
+    else if (view === "halaqah" && window.SD_HALAQAH) window.SD_HALAQAH.render(main);
+    else if (view === "analytics" && window.SD_ANALYTICS) window.SD_ANALYTICS.render(main);
+    else if (view === "explorer" && window.SD_EXPLORER) window.SD_EXPLORER.render(main);
     else if (view === "memorize" && window.SD_MEMORIZE) window.SD_MEMORIZE.render(main);
     else if (view === "buhur" && window.SD_BUHUR_UI) window.SD_BUHUR_UI.render(main);
     else if (view === "buhur-flash" && window.SD_BUHUR_FLASH) window.SD_BUHUR_FLASH.renderStandalone(main);
@@ -735,7 +836,20 @@
     if (window.SD_PLANNER && window.SD_PLANNER.deactivate) {
       window.SD_PLANNER.deactivate();
     }
+    if (window.SD_HALAQAH && window.SD_HALAQAH.deactivate) {
+      window.SD_HALAQAH.deactivate();
+    }
+    if (window.SD_ANALYTICS && window.SD_ANALYTICS.deactivate) {
+      window.SD_ANALYTICS.deactivate();
+    }
+    if (window.SD_EXPLORER && window.SD_EXPLORER.deactivate) {
+      window.SD_EXPLORER.deactivate();
+    }
     renderSidebar();
+    try {
+      const targetHash = `#ch:${id}`;
+      if (location.hash !== targetHash) history.replaceState(null, "", targetHash);
+    } catch {}
     renderChapter();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -958,6 +1072,54 @@
       document.documentElement.style.setProperty("--base-size", STATE.fontSize + "px");
     });
 
+    // الوضع الليلي / النهاري (محفوظ محليًا)
+    const themeBtn = document.getElementById("themeToggle");
+    const applyTheme = mode => {
+      const isDark = mode === "dark";
+      document.documentElement.classList.toggle("theme-dark", isDark);
+      if (themeBtn) {
+        themeBtn.textContent = isDark ? "☀️" : "🌙";
+        themeBtn.title = isDark ? "التبديل إلى الوضع النهاري" : "التبديل إلى الوضع الليلي";
+      }
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) metaTheme.setAttribute("content", isDark ? "#0d1b28" : "#13293d");
+    };
+    let savedTheme = "light";
+    try { savedTheme = localStorage.getItem("sd_theme") || "light"; } catch {}
+    applyTheme(savedTheme);
+    if (themeBtn) {
+      themeBtn.addEventListener("click", () => {
+        const next = document.documentElement.classList.contains("theme-dark") ? "light" : "dark";
+        try { localStorage.setItem("sd_theme", next); } catch {}
+        applyTheme(next);
+      });
+    }
+
+    // شريط التنقل السفلي للموبايل والآيباد
+    document.querySelectorAll(".mbn-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        openView(btn.dataset.mbnView);
+      });
+    });
+
+    // زر تثبيت التطبيق (PWA Install Prompt)
+    let deferredInstallPrompt = null;
+    const installBtn = document.getElementById("pwaInstallBtn");
+    window.addEventListener("beforeinstallprompt", e => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      if (installBtn) installBtn.classList.remove("hidden");
+    });
+    if (installBtn) {
+      installBtn.addEventListener("click", async () => {
+        if (!deferredInstallPrompt) return;
+        deferredInstallPrompt.prompt();
+        try { await deferredInstallPrompt.userChoice; } catch {}
+        deferredInstallPrompt = null;
+        installBtn.classList.add("hidden");
+      });
+    }
+
     const printBtn = document.getElementById("printBtn");
     const printDrop = document.getElementById("printDropdown");
     printBtn.addEventListener("click", e => {
@@ -977,7 +1139,16 @@
 
     setupSearch();
     renderSidebar();
-    renderHome();
+    // فتح نفس القسم المحفوظ في الرابط (#hash) عند التحديث أو حفظ إشارة مرجعية
+    const h = (location.hash || "").replace(/^#/, "");
+    const knownViews = ["home", "memorize", "flashcards", "buhur-flash", "buhur", "planner", "halaqah", "analytics", "explorer", "issue-map", "symbols-ref", "sources"];
+    if (h.startsWith("ch:") && getChapterById(h.slice(3))) {
+      openChapter(h.slice(3), "study");
+    } else if (knownViews.includes(h) && h !== "home") {
+      openView(h);
+    } else {
+      renderHome();
+    }
   }
 
   document.addEventListener("DOMContentLoaded", init);

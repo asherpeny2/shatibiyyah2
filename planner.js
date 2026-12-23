@@ -274,6 +274,37 @@
     return task;
   }
 
+  function addLeechTask(leechId, title, note, sourceView) {
+    const d = loadData();
+    const existing = d.tasks.find(x => x.leechId === leechId);
+    if (existing) {
+      if (existing.done || (note && note !== existing.note)) {
+        existing.done = false;
+        existing.doneDate = "";
+        existing.note = String(note || existing.note || "").trim();
+        saveData(d);
+        updateBadge();
+      }
+      return existing;
+    }
+    const task = {
+      id: uid("lch"),
+      leechId: String(leechId || ""),
+      title: String(title || "بطاقة صعبة تحتاج تثبيتًا").trim(),
+      repeat: "once",
+      done: false,
+      doneDate: "",
+      kind: "forgotten",
+      sourceView: sourceView || "flashcards",
+      note: String(note || "").trim(),
+      createdAt: todayStr()
+    };
+    d.tasks.unshift(task);
+    saveData(d);
+    updateBadge();
+    return task;
+  }
+
   function isDoneToday(item, t) {
     if (item.repeat === "once") return !!item.done;
     return item.doneDate === t;
@@ -734,7 +765,7 @@
                   </label>
                   <div class="pl-item-right">
                     <button type="button" class="tracker-chip ${tk.repeat === "daily" ? "is-next" : ""}" data-toggle-repeat="${escapeHtml(tk.id)}">${tk.repeat === "daily" ? "🔄 يومية" : "1️⃣ مرة واحدة"}</button>
-                    ${isFg ? `<button type="button" class="btn btn-green mem-xs-btn" data-drill-task="${escapeHtml(tk.id)}">🎯 تدرّب بالربط</button>` : ""}
+                    ${isFg ? `<button type="button" class="btn btn-green mem-xs-btn" data-drill-task="${escapeHtml(tk.id)}">${tk.sourceView ? "🎯 راجع البطاقة" : "🎯 تدرّب بالربط"}</button>` : ""}
                     <button type="button" class="table-link" style="color:#b91c1c;font-size:0.78rem" data-del-task="${escapeHtml(tk.id)}">حذف</button>
                   </div>
                 </div>
@@ -910,6 +941,11 @@
     c.querySelectorAll("[data-drill-task]").forEach(btn => btn.addEventListener("click", () => {
       const tk = d.tasks.find(x => x.id === btn.dataset.drillTask);
       if (!tk) return;
+      if (tk.sourceView === "flashcards" || tk.sourceView === "buhur-flash") {
+        const navBtn = document.querySelector(`[data-view="${tk.sourceView}"]`);
+        if (navBtn) navBtn.click();
+        return;
+      }
       if (window.SD_MEMORIZE && window.SD_MEMORIZE.setCustomReview) {
         window.SD_MEMORIZE.setCustomReview(tk.matn || "shat", tk.range || "");
       }
@@ -923,6 +959,7 @@
     deactivate() { UI.active = false; },
     updateBadge,
     addForgottenAbyatTask,
+    addLeechTask,
     computeRank,
     getRankBadge,
     getGraduationStatus

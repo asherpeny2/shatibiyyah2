@@ -32,6 +32,7 @@
 
     <div class="topbar-actions">
       <button id="authBtn" class="btn btn-outline auth-top-btn" title="تسجيل الدخول / حسابي / أوفلاين">👤 تسجيل / دخول</button>
+      <button id="themeToggle" class="icon-btn" title="الوضع الليلي / النهاري" aria-label="تبديل الوضع الليلي">🌙</button>
       <button id="fontDec" class="icon-btn" title="تصغير الخط">A-</button>
       <button id="fontInc" class="icon-btn" title="تكبير الخط">A+</button>
       <div class="print-menu">
@@ -68,9 +69,13 @@
         <button class="quick-btn quick-buhur-flash" data-view="buhur-flash">🌊 فلاش كاردز البحور يومي <span id="buhurDueBadge" class="due-badge">٠</span></button>
         <button class="quick-btn quick-buhur" data-view="buhur">📖 البحور الزاخرة (ربع بربع)</button>
         <button class="quick-btn" data-view="planner" style="grid-column:1 / -1;background:#fff8ed;border-color:#e6d7be;color:#7c5624">🎯 خطتي اليومية ومؤقّت بومودورو <span id="plannerBadge" class="mem-badge">٠</span></button>
+        <button class="quick-btn" data-view="halaqah" style="grid-column:1 / -1;background:#f0f6fb;border-color:#c6d9ea;color:#13293d">🏫 الحلقات والعَرض والمشافهة</button>
+        <button class="quick-btn" data-view="analytics" style="grid-column:1 / -1;background:#faf5ff;border-color:#ddd0ee;color:#52317a">🎓 الاختبار التشخيصي وخريطة الإتقان والشهادة</button>
+        <button class="quick-btn" data-view="explorer" style="grid-column:1 / -1;background:#f2faf7;border-color:#b8decb;color:#1b5e46">🔍 باحث القراء والرموز • ملخّص الامتحان • تسجيل</button>
         <button class="quick-btn" data-view="issue-map">🧭 أين أجد المسألة؟</button>
         <button class="quick-btn" data-view="symbols-ref">🔑 مرجع الرموز</button>
         <button class="quick-btn" data-view="sources" style="grid-column:1 / -1">📚 المصادر والمنهج وطريقة الطباعة</button>
+        <button id="pwaInstallBtn" class="quick-btn hidden" type="button" style="grid-column:1 / -1;background:#eef7f3;border-color:#9fd0bc;color:#1b5e4b;font-weight:700">📲 تثبيت التطبيق على الجهاز</button>
       </div>
 
       <nav id="chapterNav" class="chapter-nav" aria-label="فهرس الأبواب"></nav>
@@ -81,6 +86,15 @@
       <!-- يُملأ ديناميكيًا عبر app.js -->
     </main>
   </div>
+
+  <!-- شريط تنقل سفلي سريع للموبايل والآيباد -->
+  <nav id="mobileBottomNav" class="mobile-bottom-nav no-print" aria-label="تنقل سريع">
+    <button type="button" class="mbn-btn" data-mbn-view="home"><span>🏠</span><small>الرئيسية</small></button>
+    <button type="button" class="mbn-btn" data-mbn-view="memorize"><span>📿</span><small>الحفظ</small></button>
+    <button type="button" class="mbn-btn" data-mbn-view="flashcards"><span>⚡</span><small>المتنين</small></button>
+    <button type="button" class="mbn-btn" data-mbn-view="buhur-flash"><span>🌊</span><small>البحور</small></button>
+    <button type="button" class="mbn-btn" data-mbn-view="planner"><span>🎯</span><small>خطتي</small></button>
+  </nav>
 
   <!-- منطقة الطباعة الكاملة (تظهر فقط عند طباعة الكل) -->
   <div id="printAllContainer" class="print-all-container"></div>
@@ -205,6 +219,9 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0"></script>
   <script src="assets/supabase_config.js"></script>
   <script src="assets/auth.js"></script>
+  <script src="assets/halaqah.js"></script>
+  <script src="assets/analytics.js"></script>
+  <script src="assets/explorer.js"></script>
   <script src="assets/app.js"></script>
   <script>
     if ("serviceWorker" in navigator && (location.protocol === "https:" || location.protocol === "http:")) {
