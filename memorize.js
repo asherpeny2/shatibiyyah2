@@ -671,6 +671,81 @@
     updateBadge();
   }
 
+  function renderDailyAndCustomRevCard(st, p) {
+    const dailyRanges = getDailyRevRanges(st);
+    const dailyTotalCount = dailyRanges.reduce((acc, r) => acc + r.count, 0);
+    const shatCnt = st.reached.shat > 0 ? Math.min(clampInt(p.dailyRevCount, 1, TOTAL_MATN.shat, 100), st.reached.shat) : clampInt(p.dailyRevCount, 1, TOTAL_MATN.shat, 100);
+    const durrahCnt = st.reached.durrah > 0 ? Math.min(clampInt(p.dailyRevCount, 1, TOTAL_MATN.durrah, 100), st.reached.durrah) : Math.min(clampInt(p.dailyRevCount, 1, TOTAL_MATN.durrah, 100), TOTAL_MATN.durrah);
+    return `
+      <section class="section-card" style="border-right:5px solid var(--green)">
+        <div class="mem-sec-head">
+          <h2>🔁 ورد المراجعة اليومي (حدّد عدد الأبيات: ١٠٠ أو أقل أو أكثر!)</h2>
+        </div>
+        <div class="fc-controls" style="align-items:flex-end">
+          <label class="fc-field">
+            <span>المتن</span>
+            <select id="memDailyRevMatn">
+              <option value="shat" ${p.dailyRevMatn === "shat" ? "selected" : ""}>الشاطبية فقط</option>
+              <option value="durrah" ${p.dailyRevMatn === "durrah" ? "selected" : ""}>الدرة فقط</option>
+              <option value="both" ${p.dailyRevMatn === "both" ? "selected" : ""}>الشاطبية والدرة معًا</option>
+            </select>
+          </label>
+          <label class="fc-field">
+            <span>عدد أبيات المراجعة يوميًّا</span>
+            <input type="number" min="1" max="${TOTAL_MATN.shat}" id="memDailyRevCount" value="${p.dailyRevCount || 100}">
+          </label>
+          <div class="mem-quick-pills" style="margin:0;padding-bottom:0.35rem">
+            ${[20, 50, 100, 150, 200].map(n => `<button type="button" class="mem-chip ${(p.dailyRevCount || 100) === n ? "active" : ""}" data-set-dailyrev="${n}">${toArNum(n)}</button>`).join("")}
+          </div>
+        </div>
+        <div class="mem-start-actions" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0.65rem">
+          <button type="button" class="btn btn-primary" id="memStartDailyRevShatBtn">🔁 ابدأ مراجعة الشاطبية (${toArNum(shatCnt)} بيت)</button>
+          <button type="button" class="btn btn-outline" id="memStartDailyRevDurrahBtn">🔁 ابدأ مراجعة الدرة (${toArNum(durrahCnt)} بيت)</button>
+          ${dailyRanges.length ? `<button type="button" class="btn btn-green" id="memStartDailyRevBtn">🔁 ابدأ ورد المراجعة المختار (${toArNum(dailyTotalCount)} بيت)</button>` : ""}
+          ${dailyRanges.length ? `<button type="button" class="btn btn-outline mem-sm-btn" id="memResetDailyRevCursor">↺ ابدأ العدّ من البيت ١</button>` : ""}
+        </div>
+        ${dailyRanges.length ? `
+          <div class="def-box" style="margin:0.65rem 0 0">
+            <strong>ورد مراجعة اليوم:</strong>
+            ${dailyRanges.map(r => `<strong>${MATN_LABEL[r.matn]}:</strong> من البيت <strong>${toArNum(r.start)}</strong> إلى <strong>${toArNum(r.end)}</strong> (${toArNum(r.count)} بيتًا من أصل ${toArNum(r.max)})`).join(" • ")}
+          </div>
+        ` : `
+          <div class="warn-box" style="margin:0.65rem 0 0">اكتب رقم <strong>«آخر بيت حفظته (وصلت إلى)»</strong> بالأعلى (مثل ٦٨٠ في الشاطبية أو ١٠٤ في الدرة) ثم اضغط زر المراجعة مباشرةً أو اضغط <strong>«حفظ وتحديث»</strong>.</div>
+        `}
+
+        <hr style="border:none;border-top:1px dashed var(--border);margin:1rem 0">
+        <div class="mem-sec-head" style="margin-bottom:0.5rem">
+          <h3 style="margin:0;color:var(--navy)">🎯 مراجعة مخصّصة لأبيات نسيتها (بالتكرار والربط مثل الحفظ الجديد!)</h3>
+        </div>
+        <div class="fc-controls" style="align-items:flex-end">
+          <label class="fc-field">
+            <span>المتن</span>
+            <select id="memCustomRevMatn">
+              <option value="shat" ${p.customRevMatn === "shat" ? "selected" : ""}>الشاطبية</option>
+              <option value="durrah" ${p.customRevMatn === "durrah" ? "selected" : ""}>الدرة</option>
+            </select>
+          </label>
+          <label class="fc-field" style="flex:1;min-width:210px">
+            <span>أرقام الأبيات المنسية (مثال: <code>15, 22, 40-43</code>)</span>
+            <input type="text" id="memCustomRevInput" value="${escapeHtml(p.customRevInput || "")}" placeholder="مثال: 15, 22, 40-43 أو ١٥، ٢٢">
+          </label>
+          <label class="fc-field" style="width:120px">
+            <span>تكرار كل بيت</span>
+            <input type="number" min="1" max="30" id="memCustomRevPer" value="${p.customRevPerReps || 3}">
+          </label>
+          <label class="fc-field" style="width:120px">
+            <span>تكرار الربط</span>
+            <input type="number" min="1" max="30" id="memCustomRevLink" value="${p.customRevLinkReps || 3}">
+          </label>
+        </div>
+        <div class="mem-start-actions" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0.55rem">
+          <button type="button" class="btn btn-primary" id="memStartCustomRevBtn">🎯 ابدأ المراجعة المخصّصة بالربط (مثل الجديد)</button>
+          <button type="button" class="btn btn-outline" id="memPinCustomRevTaskBtn">📌 أضف الأبيات لقائمة مهامي (أبيات منسية)</button>
+        </div>
+      </section>
+    `;
+  }
+
   // ---------- التبويب ١: إعداد جلسة الحفظ التراكمي ----------
   function renderMemorizeSetup() {
     const st = loadState();
@@ -768,72 +843,7 @@
         </div>
       </section>
 
-      <section class="section-card" style="border-right:5px solid var(--green)">
-        <div class="mem-sec-head">
-          <h2>🔁 ورد المراجعة اليومي (حدّد عدد الأبيات: ١٠٠ أو أقل أو أكثر!)</h2>
-        </div>
-        <div class="fc-controls" style="align-items:flex-end">
-          <label class="fc-field">
-            <span>المتن</span>
-            <select id="memDailyRevMatn">
-              <option value="shat" ${p.dailyRevMatn === "shat" ? "selected" : ""}>الشاطبية فقط</option>
-              <option value="durrah" ${p.dailyRevMatn === "durrah" ? "selected" : ""}>الدرة فقط</option>
-              <option value="both" ${p.dailyRevMatn === "both" ? "selected" : ""}>الشاطبية والدرة معًا</option>
-            </select>
-          </label>
-          <label class="fc-field">
-            <span>عدد أبيات المراجعة يوميًّا</span>
-            <input type="number" min="1" max="${TOTAL_MATN.shat}" id="memDailyRevCount" value="${p.dailyRevCount || 100}">
-          </label>
-          <div class="mem-quick-pills" style="margin:0;padding-bottom:0.35rem">
-            ${[20, 50, 100, 150, 200].map(n => `<button type="button" class="mem-chip ${(p.dailyRevCount || 100) === n ? "active" : ""}" data-set-dailyrev="${n}">${toArNum(n)}</button>`).join("")}
-          </div>
-        </div>
-        <div class="mem-start-actions" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0.65rem">
-          <button type="button" class="btn btn-primary" id="memStartDailyRevShatBtn" ${st.reached.shat > 0 ? "" : "disabled"}>🔁 ابدأ مراجعة الشاطبية (${toArNum(st.reached.shat > 0 ? Math.min(clampInt(p.dailyRevCount, 1, TOTAL_MATN.shat, 100), st.reached.shat) : 0)} بيت)</button>
-          <button type="button" class="btn btn-outline" id="memStartDailyRevDurrahBtn" ${st.reached.durrah > 0 ? "" : "disabled"}>🔁 ابدأ مراجعة الدرة (${toArNum(st.reached.durrah > 0 ? Math.min(clampInt(p.dailyRevCount, 1, TOTAL_MATN.durrah, 100), st.reached.durrah) : 0)} بيت)</button>
-          ${dailyRanges.length ? `<button type="button" class="btn btn-green" id="memStartDailyRevBtn">🔁 ابدأ ورد المراجعة المختار (${toArNum(dailyTotalCount)} بيت)</button>` : ""}
-          ${dailyRanges.length ? `<button type="button" class="btn btn-outline mem-sm-btn" id="memResetDailyRevCursor">↺ ابدأ العدّ من البيت ١</button>` : ""}
-        </div>
-        ${!dailyRanges.length && !st.reached.shat && !st.reached.durrah ? `
-          <div class="warn-box" style="margin:0.65rem 0 0">اكتب رقم <strong>«آخر بيت حفظته (وصلت إلى)»</strong> بالأعلى (مثل ٦٨٠ في الشاطبية أو ١٠٤ في الدرة) واضغط <strong>«💾 حفظ وتحديث مستواي الآن»</strong> لتفعيل أزرار المراجعة اليومية فورًا!</div>
-        ` : (dailyRanges.length ? `
-          <div class="def-box" style="margin:0.65rem 0 0">
-            <strong>ورد مراجعة اليوم:</strong>
-            ${dailyRanges.map(r => `<strong>${MATN_LABEL[r.matn]}:</strong> من البيت <strong>${toArNum(r.start)}</strong> إلى <strong>${toArNum(r.end)}</strong> (${toArNum(r.count)} بيتًا من أصل ${toArNum(r.max)})`).join(" • ")}
-          </div>
-        ` : "")}
-
-        <hr style="border:none;border-top:1px dashed var(--border);margin:1rem 0">
-        <div class="mem-sec-head" style="margin-bottom:0.5rem">
-          <h3 style="margin:0;color:var(--navy)">🎯 مراجعة مخصّصة لأبيات نسيتها (بالتكرار والربط مثل الحفظ الجديد!)</h3>
-        </div>
-        <div class="fc-controls" style="align-items:flex-end">
-          <label class="fc-field">
-            <span>المتن</span>
-            <select id="memCustomRevMatn">
-              <option value="shat" ${p.customRevMatn === "shat" ? "selected" : ""}>الشاطبية</option>
-              <option value="durrah" ${p.customRevMatn === "durrah" ? "selected" : ""}>الدرة</option>
-            </select>
-          </label>
-          <label class="fc-field" style="flex:1;min-width:210px">
-            <span>أرقام الأبيات المنسية (مثال: <code>15, 22, 40-43</code>)</span>
-            <input type="text" id="memCustomRevInput" value="${escapeHtml(p.customRevInput || "")}" placeholder="مثال: 15, 22, 40-43 أو ١٥، ٢٢">
-          </label>
-          <label class="fc-field" style="width:120px">
-            <span>تكرار كل بيت</span>
-            <input type="number" min="1" max="30" id="memCustomRevPer" value="${p.customRevPerReps || 3}">
-          </label>
-          <label class="fc-field" style="width:120px">
-            <span>تكرار الربط</span>
-            <input type="number" min="1" max="30" id="memCustomRevLink" value="${p.customRevLinkReps || 3}">
-          </label>
-        </div>
-        <div class="mem-start-actions" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0.55rem">
-          <button type="button" class="btn btn-primary" id="memStartCustomRevBtn">🎯 ابدأ المراجعة المخصّصة بالربط (مثل الجديد)</button>
-          <button type="button" class="btn btn-outline" id="memPinCustomRevTaskBtn">📌 أضف الأبيات لقائمة مهامي (أبيات منسية)</button>
-        </div>
-      </section>
+      ${renderDailyAndCustomRevCard(st, p)}
 
       <section class="section-card">
         <h2>٢) حابب تكرّر كل بيت كام مرة؟</h2>
@@ -1164,6 +1174,8 @@
           <div class="fc-stat"><div class="fc-stat-num">${toArNum(s.reviewsToday)}</div><div class="fc-stat-label">مراجعات اليوم</div></div>
         </div>
       </section>
+
+      ${renderDailyAndCustomRevCard(st, p)}
 
       <section class="section-card">
         <h2>٢) ابدأ جلسة مراجعة وتسميع</h2>
@@ -1781,14 +1793,23 @@
       render();
     });
     const launchDailyRevFor = (matnMode) => {
+      // قراءة «وصلت إلى» فورًا من الحقول إن لم يكن المستخدم قد ضغط حفظ بعد
+      const rsIn = c.querySelector("#memQuickReachedShat") || c.querySelector("#memReachedShat");
+      const rdIn = c.querySelector("#memQuickReachedDurrah") || c.querySelector("#memReachedDurrah");
+      if (rsIn && parseInt(rsIn.value, 10) > 0) st.reached.shat = clampInt(rsIn.value, 0, TOTAL_MATN.shat, st.reached.shat);
+      if (rdIn && parseInt(rdIn.value, 10) > 0) st.reached.durrah = clampInt(rdIn.value, 0, TOTAL_MATN.durrah, st.reached.durrah);
       const cntInput = c.querySelector("#memDailyRevCount");
       if (cntInput) st.prefs.dailyRevCount = clampInt(cntInput.value, 1, TOTAL_MATN.shat, st.prefs.dailyRevCount || 100);
       const savedMode = st.prefs.dailyRevMatn;
       st.prefs.dailyRevMatn = matnMode || savedMode;
       const ranges = getDailyRevRanges(st);
-      if (!matnMode) saveState();
-      else { st.prefs.dailyRevMatn = savedMode; saveState(); }
-      if (!ranges.length) return;
+      if (matnMode) st.prefs.dailyRevMatn = savedMode;
+      saveState();
+      if (!ranges.length) {
+        UI.reachedMsg = "⚠️ اكتب رقم «آخر بيت حفظته (وصلت إلى)» أولًا (مثال: 680 في الشاطبية أو 104 في الدرة).";
+        render();
+        return;
+      }
       UI.dailyRevSession = { ranges, doneIdx: {} };
       UI.mode = "daily-rev";
       render();
