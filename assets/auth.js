@@ -44,8 +44,9 @@
   let syncStatus = sb ? "idle" : "offline"; // idle | syncing | synced | error | offline
   let syncTimer = null;
   let modalEl = null;
-  let activeTab = "login"; // login | register | account | admin
+  let activeTab = "login"; // login | register | forgot | reset | account | admin
   let flashMsg = { type: "", text: "" };
+  let recoveryMode = false;
 
   function toArNum(n) {
     return String(n).replace(/\d/g, d => "٠١٢٣٤٥٦٧٨٩"[d]);
@@ -378,6 +379,9 @@
           <span>تذكّرني واحفظ الدخول للمرة القادمة (Remember me)</span>
         </label>
         <button type="submit" class="btn btn-primary auth-submit" ${sb ? "" : "disabled"}>تسجيل الدخول</button>
+        <div style="text-align:center;margin-top:0.2rem">
+          <button type="button" class="table-link" id="authForgotLink" style="font-size:0.84rem">نسيت كلمة المرور؟ (Forgot password)</button>
+        </div>
       </form>
       <div class="auth-divider">أو</div>
       <div class="auth-offline-row">
@@ -422,6 +426,41 @@
     `;
   }
 
+  function renderForgotTab() {
+    return `
+      <form id="authForgotForm" class="auth-form">
+        <div class="auth-note" style="margin-top:0">
+          اكتب بريدك الإلكتروني وسنرسل لك <strong>رابط إعادة تعيين كلمة المرور</strong>؛ بعد ما تضغط عليه هيفتحلك شاشة كتابة كلمة المرور الجديدة تلقائيًّا!
+        </div>
+        <label class="auth-field">
+          <span>البريد الإلكتروني (Email)</span>
+          <input type="email" id="authForgotEmail" required placeholder="name@example.com" autocomplete="email">
+        </label>
+        <button type="submit" class="btn btn-primary auth-submit" ${sb ? "" : "disabled"}>إرسال رابط إعادة التعيين (Send reset link)</button>
+        <button type="button" class="btn btn-outline" id="authBackToLogin">→ العودة لتسجيل الدخول</button>
+      </form>
+    `;
+  }
+
+  function renderResetTab() {
+    return `
+      <form id="authResetForm" class="auth-form">
+        <div class="auth-note" style="margin-top:0">
+          <strong>تعيين كلمة مرور جديدة:</strong> اكتب كلمة المرور الجديدة (٦ أحرف على الأقل — وتأكّد إن الكيبورد <code>EN</code>!).
+        </div>
+        <label class="auth-field">
+          <span>كلمة المرور الجديدة (New password)</span>
+          <input type="password" id="authNewPass1" required minlength="6" placeholder="٦ أحرف على الأقل" autocomplete="new-password">
+        </label>
+        <label class="auth-field">
+          <span>تأكيد كلمة المرور الجديدة (Confirm password)</span>
+          <input type="password" id="authNewPass2" required minlength="6" placeholder="أعد كتابة كلمة المرور الجديدة" autocomplete="new-password">
+        </label>
+        <button type="submit" class="btn btn-primary auth-submit" ${sb ? "" : "disabled"}>حفظ كلمة المرور الجديدة</button>
+      </form>
+    `;
+  }
+
   function renderAccountTab() {
     const snap = collectLocalSnapshot();
     const isLogged = Boolean(currentSession && currentSession.user);
@@ -451,6 +490,7 @@
       </div>
       <div class="auth-offline-row" style="margin-top:0.85rem">
         ${isLogged ? `<button type="button" class="btn btn-primary" id="authSyncNowBtn">☁️ مزامنة الآن (Sync Now)</button>` : ""}
+        ${isLogged ? `<button type="button" class="btn btn-outline" id="authOpenChangePassBtn">🔑 تغيير كلمة المرور</button>` : ""}
         <button type="button" class="btn btn-green" id="authExportMeBtn">⬇️ تصدير احتياطي (JSON)</button>
         <label class="btn btn-outline" style="cursor:pointer">
           ⬆️ استيراد احتياطي (JSON)
@@ -504,6 +544,7 @@
                 <th>البحور</th>
                 <th>الأبواب</th>
                 <th>آخر نشاط</th>
+                <th>إعادة تعيين</th>
               </tr>
             </thead>
             <tbody>
@@ -518,11 +559,15 @@
                     <td>${toArNum(p.buhur_learned || 0)}<br><small>اليوم: ${toArNum(same ? (p.buhur_new_today || 0) : 0)}ج + ${toArNum(same ? (p.buhur_old_today || 0) : 0)}م</small></td>
                     <td>${toArNum(p.completed_chapters || 0)}</td>
                     <td><small>${escapeHtml((u.last_active_at || "").slice(0, 16).replace("T", " "))}</small></td>
+                    <td><button type="button" class="table-link" data-reset-email="${escapeHtml(u.email || "")}" style="font-size:0.78rem;white-space:nowrap">🔑 إرسال رابط</button></td>
                   </tr>
                 `;
               }).join("")}
             </tbody>
           </table>
+        </div>
+        <div class="auth-note">
+          <strong>كيف يعمل «🔑 إرسال رابط»؟</strong> يُرسل رابط إعادة تعيين آمن إلى إيميل الطالب مباشرةً؛ يضغط عليه فتفتح له شاشة كتابة كلمة مرور جديدة فورًا (حمايةً لخصوصية الطالب وعدم كشف كلمات المرور).
         </div>
       ` : `<div class="auth-note">لا توجد نتائج مطابقة بعد. بمجرد تسجيل أي طالب من موبايله سيظهر هنا تلقائيًّا!</div>`}
     `;
@@ -549,6 +594,8 @@
         <div class="auth-body">
           ${activeTab === "login" ? renderLoginTab()
             : activeTab === "register" ? renderRegisterTab()
+            : activeTab === "forgot" ? renderForgotTab()
+            : activeTab === "reset" ? renderResetTab()
             : activeTab === "account" ? renderAccountTab()
             : renderAdminTab()}
         </div>
@@ -572,6 +619,8 @@
     if (lf) lf.addEventListener("submit", async e => {
       e.preventDefault();
       if (!sb) return;
+      const submitBtn = lf.querySelector(".auth-submit");
+      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "جارٍ الدخول..."; }
       const email = modalEl.querySelector("#authLoginEmail").value.trim().toLowerCase();
       const password = modalEl.querySelector("#authLoginPass").value;
       const remember = modalEl.querySelector("#authLoginRemember").checked;
@@ -609,6 +658,8 @@
     if (rf) rf.addEventListener("submit", async e => {
       e.preventDefault();
       if (!sb) return;
+      const submitBtn = rf.querySelector(".auth-submit");
+      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "جارٍ إنشاء الحساب..."; }
       const name = modalEl.querySelector("#authRegName").value.trim();
       const phone = modalEl.querySelector("#authRegPhone").value.trim();
       const email = modalEl.querySelector("#authRegEmail").value.trim().toLowerCase();
@@ -651,6 +702,67 @@
     if (gb) gb.addEventListener("click", () => {
       try { localStorage.setItem(FIRST_SEEN_KEY, "1"); } catch {}
       closeModal();
+    });
+
+    // نسيت كلمة المرور؟
+    const fl = modalEl.querySelector("#authForgotLink");
+    if (fl) fl.addEventListener("click", () => { activeTab = "forgot"; flashMsg = { type: "", text: "" }; renderModal(); });
+    const btl = modalEl.querySelector("#authBackToLogin");
+    if (btl) btl.addEventListener("click", () => { activeTab = "login"; flashMsg = { type: "", text: "" }; renderModal(); });
+    const ocp = modalEl.querySelector("#authOpenChangePassBtn");
+    if (ocp) ocp.addEventListener("click", () => { activeTab = "reset"; flashMsg = { type: "", text: "" }; renderModal(); });
+
+    const ff = modalEl.querySelector("#authForgotForm");
+    if (ff) ff.addEventListener("submit", async e => {
+      e.preventDefault();
+      if (!sb) return;
+      const btn = ff.querySelector(".auth-submit");
+      if (btn) { btn.disabled = true; btn.textContent = "جارٍ الإرسال..."; }
+      const email = modalEl.querySelector("#authForgotEmail").value.trim().toLowerCase();
+      const redirectTo = window.location.origin + window.location.pathname;
+      const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo });
+      if (error) {
+        setMsg("err", translateAuthError(error));
+      } else {
+        setMsg("ok", "تم إرسال رابط إعادة التعيين! افتح بريدك (أو Spam) واضغط الرابط لتكتب كلمة المرور الجديدة.");
+      }
+      renderModal();
+    });
+
+    const rsf = modalEl.querySelector("#authResetForm");
+    if (rsf) rsf.addEventListener("submit", async e => {
+      e.preventDefault();
+      if (!sb) return;
+      const p1 = modalEl.querySelector("#authNewPass1").value;
+      const p2 = modalEl.querySelector("#authNewPass2").value;
+      if (p1.length < 6) {
+        setMsg("err", "كلمة المرور يجب أن تكون ٦ أحرف على الأقل.");
+        renderModal();
+        return;
+      }
+      if (p1 !== p2) {
+        setMsg("err", "كلمتا المرور غير متطابقتين.");
+        renderModal();
+        return;
+      }
+      const btn = rsf.querySelector(".auth-submit");
+      if (btn) { btn.disabled = true; btn.textContent = "جارٍ الحفظ..."; }
+      const { error } = await sb.auth.updateUser({ password: p1 });
+      if (error) {
+        setMsg("err", translateAuthError(error));
+        renderModal();
+        return;
+      }
+      recoveryMode = false;
+      try {
+        if (window.location.hash && window.location.hash.includes("type=recovery")) {
+          history.replaceState(null, "", window.location.pathname + window.location.search);
+        }
+      } catch {}
+      activeTab = isAdminSession(currentSession) ? "admin" : "account";
+      if (activeTab === "admin") await loadAdminData();
+      setMsg("ok", "تم حفظ كلمة المرور الجديدة بنجاح! يمكنك استخدامها الآن في تسجيل الدخول.");
+      renderModal();
     });
 
     // مزامنة يدوية
@@ -711,6 +823,23 @@
     });
     const admCsv = modalEl.querySelector("#authAdminCsvBtn");
     if (admCsv) admCsv.addEventListener("click", exportAdminCSV);
+    modalEl.querySelectorAll("[data-reset-email]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const email = btn.dataset.resetEmail;
+        if (!sb || !email) return;
+        if (!confirm(`إرسال رابط إعادة تعيين كلمة المرور إلى ${email}؟`)) return;
+        btn.disabled = true;
+        btn.textContent = "جارٍ الإرسال...";
+        const redirectTo = window.location.origin + window.location.pathname;
+        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo });
+        if (error) {
+          setMsg("err", "تعذّر الإرسال: " + translateAuthError(error));
+        } else {
+          setMsg("ok", `تم إرسال رابط إعادة تعيين كلمة المرور إلى ${email} بنجاح!`);
+        }
+        renderModal();
+      });
+    });
   }
 
   async function init() {
@@ -719,9 +848,24 @@
     if (btn) btn.addEventListener("click", () => openModal());
 
     if (sb) {
+      // التقاط رابط إعادة تعيين كلمة المرور قبل أي تحويل
+      const hashIsRecovery = (window.location.hash || "").includes("type=recovery") || (window.location.search || "").includes("type=recovery");
+      if (hashIsRecovery) recoveryMode = true;
+
+      sb.auth.onAuthStateChange((event, sess) => {
+        currentSession = sess || null;
+        updateTopbarButton();
+        if (event === "PASSWORD_RECOVERY") {
+          recoveryMode = true;
+          activeTab = "reset";
+          setMsg("ok", "تم فتح رابط الاستعادة! اكتب كلمة المرور الجديدة الآن.");
+          renderModal();
+        }
+      });
+
       // لو لم يختَر المستخدم «تذكّرني» سابقًا وأغلق المتصفح، نسجّل الخروج تلقائيًا
       try {
-        if (localStorage.getItem(EPHEMERAL_KEY) === "1" && sessionStorage.getItem(EPHEMERAL_KEY) !== "1") {
+        if (!recoveryMode && localStorage.getItem(EPHEMERAL_KEY) === "1" && sessionStorage.getItem(EPHEMERAL_KEY) !== "1") {
           await sb.auth.signOut();
           localStorage.removeItem(EPHEMERAL_KEY);
         }
@@ -730,20 +874,24 @@
       try {
         const { data } = await sb.auth.getSession();
         currentSession = data.session || null;
-        if (currentSession && currentSession.user) {
+        if (currentSession && currentSession.user && !recoveryMode) {
           await pullProgressOnLogin(currentSession.user.id);
         }
       } catch {
         syncStatus = "offline";
       }
-
-      sb.auth.onAuthStateChange((_event, sess) => {
-        currentSession = sess || null;
-        updateTopbarButton();
-      });
     }
 
     updateTopbarButton();
+
+    if (recoveryMode && currentSession) {
+      setTimeout(() => {
+        activeTab = "reset";
+        setMsg("ok", "تم فتح رابط الاستعادة! اكتب كلمة المرور الجديدة الآن.");
+        renderModal();
+      }, 220);
+      return;
+    }
 
     let seen = false;
     try { seen = localStorage.getItem(FIRST_SEEN_KEY) === "1"; } catch {}
