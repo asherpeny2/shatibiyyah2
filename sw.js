@@ -1,5 +1,5 @@
 /* Service Worker — يحفظ الموقع محليًّا على الآيباد والآيفون والأندرويد للعمل أوفلاين */
-const CACHE_NAME = "sd-guide-cache-v3";
+const CACHE_NAME = "sd-guide-cache-v8";
 const CORE_FILES = [
   "./",
   "./index.html",
@@ -8,6 +8,7 @@ const CORE_FILES = [
   "./assets/supabase_config.js",
   "./assets/auth.js",
   "./assets/app.js",
+  "./assets/planner.js",
   "./assets/flashcards.js",
   "./assets/buhur.js",
   "./assets/buhur_flashcards.js",
