@@ -140,6 +140,14 @@
         reviewMatn: "both", // both | shat | durrah
         reviewScope: "all", // all | last | range | weak
         reviewLastN: 10,
+        dailyRevCount: 100,
+        dailyRevMatn: "shat", // shat | durrah | both
+        dailyRevCursorShat: 1,
+        dailyRevCursorDurrah: 1,
+        customRevMatn: "shat",
+        customRevInput: "",
+        customRevPerReps: 3,
+        customRevLinkReps: 3,
         reviewShatFrom: 1,
         reviewShatTo: 10,
         reviewDurrahFrom: 1,
@@ -322,25 +330,120 @@
     const sortByNum = m => Array.from(m.values()).sort((a, b) => a.num - b.num);
     const shat = sortByNum(maps.shat);
     const durrah = sortByNum(maps.durrah);
-    VERSE_CACHE = {
+    const result = {
       shat,
       durrah,
       byKey: new Map([...shat, ...durrah].map(v => [vKey(v.matn, v.num), v]))
     };
-    return VERSE_CACHE;
+    // لا نخزّن نتيجة فارغة في الكاش تحسّبًا لتأخر تحميل ملفات الأبواب
+    if (shat.length > 0 || durrah.length > 0) {
+      VERSE_CACHE = result;
+    }
+    return result;
   }
 
   function getNextAvailableStart(matn, afterNum) {
     const db = extractVerses();
     const list = db[matn] || [];
     const next = list.find(v => v.num > afterNum);
-    return next ? next.num : (afterNum + 1);
+    return next ? next.num : Math.min(TOTAL_MATN[matn], (afterNum || 0) + 1);
   }
 
   function getVersesFromStart(matn, startNum, count) {
     if (count <= 0) return [];
     const db = extractVerses();
-    return db[matn].filter(v => v.num >= startNum).slice(0, count);
+    const start = clampInt(startNum, 1, TOTAL_MATN[matn], 1);
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      const n = start + i;
+      if (n > TOTAL_MATN[matn]) break;
+      const found = db.byKey.get(vKey(matn, n));
+      if (found) {
+        out.push(found);
+      } else {
+        // وضع المرافق للمصحف/المتن الورقي للأبيات غير المضمّنة بعد (مثل البيت ٦٨٠ أو ١٠٤)
+        out.push({
+          matn,
+          num: n,
+          h1: `البيت ${toArNum(n)} من متن ${MATN_LABEL[matn]}`,
+          h2: "اقرأ البيت من نسختك ثم سجّل التكرار أدناه",
+          chId: "companion",
+          chNum: "•",
+          chTitle: "متابعة الحفظ",
+          secTitle: "وضع العداد التراكمي",
+          note: "هذا البيت خارج الأبيات المضمّنة نصًّا في الصفحة، لكن العداد وحفظ موضعك يعملان كاملين!",
+          custom: false,
+          placeholder: true
+        });
+      }
+    }
+    return out;
+  }
+
+  function parseCustomVerseNums(raw, maxNum) {
+    const arMap = { "٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4", "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9" };
+    const clean = String(raw || "")
+      .replace(/[٠-٩]/g, ch => arMap[ch] || ch)
+      .replace(/[،؛;/|]+/g, ",")
+      .replace(/[–—ـ]/g, "-");
+    const nums = new Set();
+    clean.split(/[\s,]+/).filter(Boolean).forEach(tok => {
+      const m = tok.match(/^(\d+)-(\d+)$/);
+      if (m) {
+        const a = Math.max(1, Math.min(maxNum, parseInt(m[1], 10)));
+        const b = Math.max(1, Math.min(maxNum, parseInt(m[2], 10)));
+        const lo = Math.min(a, b);
+        const hi = Math.min(Math.max(a, b), lo + 40); // حد أمان ٤٠ بيتًا في الجلسة
+        for (let i = lo; i <= hi; i++) nums.add(i);
+      } else if (/^\d+$/.test(tok)) {
+        const n = parseInt(tok, 10);
+        if (n >= 1 && n <= maxNum) nums.add(n);
+      }
+    });
+    return Array.from(nums).sort((a, b) => a - b);
+  }
+
+  function getVersesByNums(matn, nums) {
+    const db = extractVerses();
+    return nums.map(n => {
+      const found = db.byKey.get(vKey(matn, n));
+      if (found) return found;
+      return {
+        matn,
+        num: n,
+        h1: `البيت ${toArNum(n)} من متن ${MATN_LABEL[matn]}`,
+        h2: "اقرأ البيت من نسختك ثم سجّل التكرار والربط أدناه",
+        chId: "companion",
+        chNum: "•",
+        chTitle: "مراجعة مخصّصة",
+        secTitle: "أبيات منسية — تكرار وربط",
+        note: "هذا البيت خارج الأبيات المضمّنة نصًّا، ويعمل معك بالتكرار التراكمي والربط تمامًا كالحفظ الجديد!",
+        custom: false,
+        placeholder: true
+      };
+    });
+  }
+
+  function getDailyRevRanges(st) {
+    const p = st.prefs;
+    const perDay = clampInt(p.dailyRevCount, 1, TOTAL_MATN.shat, 100);
+    const makeRange = (matn, cursor) => {
+      const maxR = st.reached[matn] || 0;
+      if (maxR <= 0) return null;
+      const start = (cursor >= 1 && cursor <= maxR) ? cursor : 1;
+      const end = Math.min(maxR, start + perDay - 1);
+      return { matn, start, end, count: end - start + 1, max: maxR };
+    };
+    const out = [];
+    if (p.dailyRevMatn === "shat" || p.dailyRevMatn === "both") {
+      const r = makeRange("shat", p.dailyRevCursorShat);
+      if (r) out.push(r);
+    }
+    if (p.dailyRevMatn === "durrah" || p.dailyRevMatn === "both") {
+      const r = makeRange("durrah", p.dailyRevCursorDurrah);
+      if (r) out.push(r);
+    }
+    return out;
   }
 
   // ---------- بناء سُلّم التكرار التراكمي ----------
@@ -468,6 +571,7 @@
       requeueWeak: true
     },
     reviewListFilter: "all", // all | shat | durrah | weak | mastered
+    dailyRevSession: null, // { ranges: [], doneIdx: {} }
     libMatn: "shat",
     libSearch: "",
     customMsg: "",
@@ -538,6 +642,13 @@
           ${s.weak > 0 ? `<span class="mem-pill copper">يحتاج تثبيت: <strong>${toArNum(s.weak)}</strong></span>` : ""}
         </div>
       </header>
+      ${(s.shatReached >= TOTAL_MATN.shat || s.durrahReached >= TOTAL_MATN.durrah) ? `
+        <div class="def-box" style="margin-bottom:0.85rem;border-right:5px solid var(--green)">
+          <strong>🎓 مبارك الختم!</strong>
+          ${s.shatReached >= TOTAL_MATN.shat ? " أتممتَ متن <strong>الشاطبية (١١٧٣/١١٧٣)</strong> وتحوّلت خطتك تلقائيًّا إلى <strong>خطة المراجعة الدورية</strong>!" : ""}
+          ${s.durrahReached >= TOTAL_MATN.durrah ? " أتممتَ متن <strong>الدرة (٢٤١/٢٤١)</strong> وتحوّلت خطتك تلقائيًّا إلى <strong>خطة المراجعة الدورية</strong>!" : ""}
+        </div>
+      ` : ""}
 
       <div class="sub-tabs mem-tabs no-print">
         <button class="sub-tab ${UI.tab === "memorize" ? "active" : ""}" data-mem-tab="memorize">📿 الحفظ الجديد (التكرار التراكمي)</button>
@@ -550,6 +661,7 @@
     else if (UI.mode === "ladder-done") inner += renderLadderDone();
     else if (UI.mode === "quiz") inner += renderQuizPlayer();
     else if (UI.mode === "quiz-done") inner += renderQuizDone();
+    else if (UI.mode === "daily-rev") inner += renderDailyRevPlayer();
     else if (UI.tab === "memorize") inner += renderMemorizeSetup();
     else if (UI.tab === "review") inner += renderReviewTab();
     else inner += renderLibraryTab();
@@ -572,11 +684,13 @@
 
     const shatNextHint = getNextAvailableStart("shat", st.reached.shat);
     const durrahNextHint = getNextAvailableStart("durrah", st.reached.durrah);
+    const dailyRanges = getDailyRevRanges(st);
+    const dailyTotalCount = dailyRanges.reduce((acc, r) => acc + r.count, 0);
 
     return `
       <section class="section-card">
         <div class="mem-sec-head">
-          <h2>١) اختر ورد الحفظ اليومي (من الشاطبية والدرة)</h2>
+          <h2>١) أين وصلت في حفظك؟ + ورد اليوم (الشاطبية والدرة)</h2>
           <button class="btn btn-outline mem-sm-btn" id="memSyncFromReached">↺ ابدأ مما وصلت إليه</button>
         </div>
 
@@ -591,12 +705,16 @@
             </div>
             <div class="mem-fields-row">
               <label class="fc-field">
+                <span>آخر بيت حفظته (وصلت إلى)</span>
+                <input type="number" min="0" max="${TOTAL_MATN.shat}" id="memQuickReachedShat" value="${st.reached.shat}">
+              </label>
+              <label class="fc-field">
                 <span>البداية من البيت</span>
                 <input type="number" min="1" max="${TOTAL_MATN.shat}" id="memShatStart" value="${p.shatStart}" ${p.useShat ? "" : "disabled"}>
               </label>
               <label class="fc-field">
                 <span>عدد الأبيات</span>
-                <input type="number" min="0" max="15" id="memShatCount" value="${p.shatCount}" ${p.useShat ? "" : "disabled"}>
+                <input type="number" min="0" max="30" id="memShatCount" value="${p.shatCount}" ${p.useShat ? "" : "disabled"}>
               </label>
             </div>
             <div class="mem-quick-pills">
@@ -604,8 +722,8 @@
               ${[0, 1, 2, 3, 4, 5].map(n => `<button type="button" class="mem-chip ${p.shatCount === n && (n > 0 ? p.useShat : !p.useShat) ? "active" : ""}" data-set-count="shat:${n}">${toArNum(n)}</button>`).join("")}
             </div>
             <div class="mem-avail-note">
-              الأبيات المضمّنة المتاحة: ${toArNum(db.shat.length)} بيتًا (${formatRanges(db.shat.map(v => v.num))})
-              ${shatNextHint !== p.shatStart ? ` • <button type="button" class="table-link" data-jump-start="shat:${shatNextHint}">البيت التالي المتاح (${toArNum(shatNextHint)})</button>` : ""}
+              ${db.shat.length ? `الأبيات المضمّنة نصًّا: ${toArNum(db.shat.length)} بيتًا (${formatRanges(db.shat.map(v => v.num))})` : `وضع العداد يعمل لكل الأبيات (١–${toArNum(TOTAL_MATN.shat)})`}
+              ${shatNextHint !== p.shatStart ? ` • <button type="button" class="table-link" data-jump-start="shat:${shatNextHint}">البيت التالي (${toArNum(shatNextHint)})</button>` : ""}
             </div>
           </div>
 
@@ -619,12 +737,16 @@
             </div>
             <div class="mem-fields-row">
               <label class="fc-field">
+                <span>آخر بيت حفظته (وصلت إلى)</span>
+                <input type="number" min="0" max="${TOTAL_MATN.durrah}" id="memQuickReachedDurrah" value="${st.reached.durrah}">
+              </label>
+              <label class="fc-field">
                 <span>البداية من البيت</span>
                 <input type="number" min="1" max="${TOTAL_MATN.durrah}" id="memDurrahStart" value="${p.durrahStart}" ${p.useDurrah ? "" : "disabled"}>
               </label>
               <label class="fc-field">
                 <span>عدد الأبيات</span>
-                <input type="number" min="0" max="15" id="memDurrahCount" value="${p.durrahCount}" ${p.useDurrah ? "" : "disabled"}>
+                <input type="number" min="0" max="30" id="memDurrahCount" value="${p.durrahCount}" ${p.useDurrah ? "" : "disabled"}>
               </label>
             </div>
             <div class="mem-quick-pills">
@@ -632,10 +754,84 @@
               ${[0, 1, 2, 3, 4, 5].map(n => `<button type="button" class="mem-chip ${p.durrahCount === n && (n > 0 ? p.useDurrah : !p.useDurrah) ? "active" : ""}" data-set-count="durrah:${n}">${toArNum(n)}</button>`).join("")}
             </div>
             <div class="mem-avail-note">
-              الأبيات المضمّنة المتاحة: ${toArNum(db.durrah.length)} بيتًا (${formatRanges(db.durrah.map(v => v.num))})
-              ${durrahNextHint !== p.durrahStart ? ` • <button type="button" class="table-link" data-jump-start="durrah:${durrahNextHint}">البيت التالي المتاح (${toArNum(durrahNextHint)})</button>` : ""}
+              ${db.durrah.length ? `الأبيات المضمّنة نصًّا: ${toArNum(db.durrah.length)} بيتًا (${formatRanges(db.durrah.map(v => v.num))})` : `وضع العداد يعمل لكل الأبيات (١–${toArNum(TOTAL_MATN.durrah)})`}
+              ${durrahNextHint !== p.durrahStart ? ` • <button type="button" class="table-link" data-jump-start="durrah:${durrahNextHint}">البيت التالي (${toArNum(durrahNextHint)})</button>` : ""}
             </div>
           </div>
+        </div>
+
+        <div class="mem-save-row" style="margin-top:0.85rem;display:flex;flex-wrap:wrap;gap:0.55rem;align-items:center">
+          <button type="button" class="btn btn-primary" id="memQuickSaveReachedBtn">💾 حفظ وتحديث مستواي الآن</button>
+          <button type="button" class="btn btn-outline" id="memStartShatOnlyBtn">▶ ابدأ جلسة الشاطبية اليومية</button>
+          <button type="button" class="btn btn-outline" id="memStartDurrahOnlyBtn">▶ ابدأ جلسة الدرة اليومية</button>
+          ${UI.reachedMsg ? `<span class="mem-inline-ok">${escapeHtml(UI.reachedMsg)}</span>` : ""}
+        </div>
+      </section>
+
+      <section class="section-card" style="border-right:5px solid var(--green)">
+        <div class="mem-sec-head">
+          <h2>🔁 ورد المراجعة اليومي (حدّد عدد الأبيات: ١٠٠ أو أقل أو أكثر!)</h2>
+        </div>
+        <div class="fc-controls" style="align-items:flex-end">
+          <label class="fc-field">
+            <span>المتن</span>
+            <select id="memDailyRevMatn">
+              <option value="shat" ${p.dailyRevMatn === "shat" ? "selected" : ""}>الشاطبية فقط</option>
+              <option value="durrah" ${p.dailyRevMatn === "durrah" ? "selected" : ""}>الدرة فقط</option>
+              <option value="both" ${p.dailyRevMatn === "both" ? "selected" : ""}>الشاطبية والدرة معًا</option>
+            </select>
+          </label>
+          <label class="fc-field">
+            <span>عدد أبيات المراجعة يوميًّا</span>
+            <input type="number" min="1" max="${TOTAL_MATN.shat}" id="memDailyRevCount" value="${p.dailyRevCount || 100}">
+          </label>
+          <div class="mem-quick-pills" style="margin:0;padding-bottom:0.35rem">
+            ${[20, 50, 100, 150, 200].map(n => `<button type="button" class="mem-chip ${(p.dailyRevCount || 100) === n ? "active" : ""}" data-set-dailyrev="${n}">${toArNum(n)}</button>`).join("")}
+          </div>
+        </div>
+        <div class="mem-start-actions" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0.65rem">
+          <button type="button" class="btn btn-primary" id="memStartDailyRevShatBtn" ${st.reached.shat > 0 ? "" : "disabled"}>🔁 ابدأ مراجعة الشاطبية (${toArNum(st.reached.shat > 0 ? Math.min(clampInt(p.dailyRevCount, 1, TOTAL_MATN.shat, 100), st.reached.shat) : 0)} بيت)</button>
+          <button type="button" class="btn btn-outline" id="memStartDailyRevDurrahBtn" ${st.reached.durrah > 0 ? "" : "disabled"}>🔁 ابدأ مراجعة الدرة (${toArNum(st.reached.durrah > 0 ? Math.min(clampInt(p.dailyRevCount, 1, TOTAL_MATN.durrah, 100), st.reached.durrah) : 0)} بيت)</button>
+          ${dailyRanges.length ? `<button type="button" class="btn btn-green" id="memStartDailyRevBtn">🔁 ابدأ ورد المراجعة المختار (${toArNum(dailyTotalCount)} بيت)</button>` : ""}
+          ${dailyRanges.length ? `<button type="button" class="btn btn-outline mem-sm-btn" id="memResetDailyRevCursor">↺ ابدأ العدّ من البيت ١</button>` : ""}
+        </div>
+        ${!dailyRanges.length && !st.reached.shat && !st.reached.durrah ? `
+          <div class="warn-box" style="margin:0.65rem 0 0">اكتب رقم <strong>«آخر بيت حفظته (وصلت إلى)»</strong> بالأعلى (مثل ٦٨٠ في الشاطبية أو ١٠٤ في الدرة) واضغط <strong>«💾 حفظ وتحديث مستواي الآن»</strong> لتفعيل أزرار المراجعة اليومية فورًا!</div>
+        ` : (dailyRanges.length ? `
+          <div class="def-box" style="margin:0.65rem 0 0">
+            <strong>ورد مراجعة اليوم:</strong>
+            ${dailyRanges.map(r => `<strong>${MATN_LABEL[r.matn]}:</strong> من البيت <strong>${toArNum(r.start)}</strong> إلى <strong>${toArNum(r.end)}</strong> (${toArNum(r.count)} بيتًا من أصل ${toArNum(r.max)})`).join(" • ")}
+          </div>
+        ` : "")}
+
+        <hr style="border:none;border-top:1px dashed var(--border);margin:1rem 0">
+        <div class="mem-sec-head" style="margin-bottom:0.5rem">
+          <h3 style="margin:0;color:var(--navy)">🎯 مراجعة مخصّصة لأبيات نسيتها (بالتكرار والربط مثل الحفظ الجديد!)</h3>
+        </div>
+        <div class="fc-controls" style="align-items:flex-end">
+          <label class="fc-field">
+            <span>المتن</span>
+            <select id="memCustomRevMatn">
+              <option value="shat" ${p.customRevMatn === "shat" ? "selected" : ""}>الشاطبية</option>
+              <option value="durrah" ${p.customRevMatn === "durrah" ? "selected" : ""}>الدرة</option>
+            </select>
+          </label>
+          <label class="fc-field" style="flex:1;min-width:210px">
+            <span>أرقام الأبيات المنسية (مثال: <code>15, 22, 40-43</code>)</span>
+            <input type="text" id="memCustomRevInput" value="${escapeHtml(p.customRevInput || "")}" placeholder="مثال: 15, 22, 40-43 أو ١٥، ٢٢">
+          </label>
+          <label class="fc-field" style="width:120px">
+            <span>تكرار كل بيت</span>
+            <input type="number" min="1" max="30" id="memCustomRevPer" value="${p.customRevPerReps || 3}">
+          </label>
+          <label class="fc-field" style="width:120px">
+            <span>تكرار الربط</span>
+            <input type="number" min="1" max="30" id="memCustomRevLink" value="${p.customRevLinkReps || 3}">
+          </label>
+        </div>
+        <div class="mem-start-actions" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0.55rem">
+          <button type="button" class="btn btn-primary" id="memStartCustomRevBtn">🎯 ابدأ المراجعة المخصّصة بالربط (مثل الجديد)</button>
+          <button type="button" class="btn btn-outline" id="memPinCustomRevTaskBtn">📌 أضف الأبيات لقائمة مهامي (أبيات منسية)</button>
         </div>
       </section>
 
@@ -772,6 +968,19 @@
                 ["hide", "إخفاء للتسميع"]
               ].map(([k, lbl]) => `<button type="button" class="mem-vis-btn ${L.displayMode === k ? "active" : ""}" data-vis="${k}">${lbl}</button>`).join("")}
             </div>
+          </div>
+
+          <div class="mem-tts-bar no-print">
+            <button type="button" class="btn btn-outline mem-xs-btn" id="memTtsPlayBtn">🔊 استمع (قراءة صوتية من المتصفح)</button>
+            <button type="button" class="btn btn-outline mem-xs-btn" id="memTtsStopBtn">⏹ إيقاف</button>
+            <label style="font-size:0.78rem;font-weight:700;color:var(--navy)">السرعة:
+              <select id="memTtsRate" class="pl-select" style="padding:0.18rem 0.4rem;font-size:0.78rem">
+                <option value="0.75">٠.٧٥×</option>
+                <option value="0.9" selected>٠.٩×</option>
+                <option value="1">١.٠×</option>
+                <option value="1.2">١.٢×</option>
+              </select>
+            </label>
           </div>
 
           <div class="mem-verses-stage">
@@ -1089,6 +1298,19 @@
             </div>
           </div>
 
+          <div class="mem-tts-bar no-print">
+            <button type="button" class="btn btn-outline mem-xs-btn" id="memTtsPlayBtn">🔊 استمع (قراءة صوتية من المتصفح)</button>
+            <button type="button" class="btn btn-outline mem-xs-btn" id="memTtsStopBtn">⏹ إيقاف</button>
+            <label style="font-size:0.78rem;font-weight:700;color:var(--navy)">السرعة:
+              <select id="memTtsRate" class="pl-select" style="padding:0.18rem 0.4rem;font-size:0.78rem">
+                <option value="0.75">٠.٧٥×</option>
+                <option value="0.9" selected>٠.٩×</option>
+                <option value="1">١.٠×</option>
+                <option value="1.2">١.٢×</option>
+              </select>
+            </label>
+          </div>
+
           <div class="mem-verses-stage">
             ${renderVerseBox(v, { mode: Q.reveal === "hidden" ? "hide" : Q.reveal, peeked: Q.reveal === "full" })}
           </div>
@@ -1116,6 +1338,60 @@
           </div>
         </section>
       </div>
+    `;
+  }
+
+  function renderDailyRevPlayer() {
+    const sess = UI.dailyRevSession;
+    if (!sess || !sess.ranges.length) return "";
+    const db = extractVerses();
+    const totalChunks = sess.ranges.reduce((s, r) => s + Math.ceil(r.count / 20), 0);
+    const doneChunks = Object.values(sess.doneIdx || {}).filter(Boolean).length;
+    const pct = totalChunks ? Math.round((doneChunks / totalChunks) * 100) : 0;
+
+    return `
+      <section class="section-card">
+        <div class="mem-sec-head">
+          <h2>🔁 جلسة ورد المراجعة اليومي</h2>
+          <button type="button" class="btn btn-outline mem-sm-btn" id="memExitPlayer">→ إنهاء والعودة</button>
+        </div>
+        <div class="mem-rep-bar" style="margin-bottom:1rem"><div class="mem-rep-fill" style="width:${pct}%"></div></div>
+        <p style="color:var(--muted);margin-top:0">اقرأ كل مقطع من نسختك (أو مما يظهر أسفله) واضغط عليه لتعليم أنه تم. أنجزت <strong>${toArNum(doneChunks)} / ${toArNum(totalChunks)}</strong> مقطعًا (${toArNum(pct)}%).</p>
+
+        ${sess.ranges.map((r, rIdx) => {
+          const chunks = [];
+          for (let s = r.start; s <= r.end; s += 20) {
+            const e = Math.min(r.end, s + 19);
+            chunks.push({ s, e, key: `${rIdx}:${s}` });
+          }
+          return `
+            <div class="mem-matn-card ${r.matn}" style="margin-bottom:0.85rem">
+              <div class="mem-matn-head">
+                <strong>${MATN_LABEL[r.matn]}: من البيت ${toArNum(r.start)} إلى ${toArNum(r.end)} (${toArNum(r.count)} بيت)</strong>
+              </div>
+              <div class="mem-quick-pills" style="margin-top:0.4rem">
+                ${chunks.map(ch => {
+                  const checked = !!sess.doneIdx[ch.key];
+                  return `<button type="button" class="tracker-chip ${checked ? "is-done" : "is-next"}" data-daily-chunk="${ch.key}">${checked ? "✓ " : ""}الأبيات ${toArNum(ch.s)}–${toArNum(ch.e)}</button>`;
+                }).join("")}
+              </div>
+              ${(() => {
+                const avail = db[r.matn].filter(v => v.num >= r.start && v.num <= r.end);
+                if (!avail.length) return "";
+                return `<div class="mem-verses-preview" style="margin-top:0.65rem;max-height:240px;overflow:auto">${avail.map(v => `
+                  <div class="mem-vp-item ${v.matn}">
+                    <span class="mem-vbadge ${v.matn}"><span>${v.matn === "durrah" ? "درة" : "ش"}</span><strong>${toArNum(v.num)}</strong></span>
+                    <span class="mem-vp-txt">${escapeHtml(v.h1)} ${v.h2 ? `<span style="color:var(--muted)">•</span> ${escapeHtml(v.h2)}` : ""}</span>
+                  </div>`).join("")}</div>`;
+              })()}
+            </div>
+          `;
+        }).join("")}
+
+        <div class="mem-start-actions" style="flex-wrap:wrap">
+          <button type="button" class="btn btn-green mem-btn-lg" id="memCompleteDailyRevBtn">✓ أتممت ورد المراجعة اليوم (انتقل لورد الغد!)</button>
+        </div>
+      </section>
     `;
   }
 
@@ -1218,9 +1494,12 @@
   }
 
   // ---------- إجراءات الجلسات ----------
-  function startLadder(shatVerses, durrahVerses, source) {
+  function startLadder(shatVerses, durrahVerses, source, repOverride) {
     const st = loadState();
-    const steps = buildSessionPlan(shatVerses, durrahVerses, st.prefs);
+    const effectivePrefs = repOverride
+      ? Object.assign({}, st.prefs, { perVerseReps: repOverride.perVerseReps, linkReps: repOverride.linkReps })
+      : st.prefs;
+    const steps = buildSessionPlan(shatVerses, durrahVerses, effectivePrefs);
     if (!steps.length) return;
     UI.sessionSource = source || "new";
     UI.ladder = {
@@ -1449,9 +1728,201 @@
       startLadder(sv, dv, "new");
     });
 
+    const quickSaveBtn = c.querySelector("#memQuickSaveReachedBtn");
+    if (quickSaveBtn) quickSaveBtn.addEventListener("click", () => {
+      const rs = c.querySelector("#memQuickReachedShat");
+      const rd = c.querySelector("#memQuickReachedDurrah");
+      if (rs) st.reached.shat = clampInt(rs.value, 0, TOTAL_MATN.shat, 0);
+      if (rd) st.reached.durrah = clampInt(rd.value, 0, TOTAL_MATN.durrah, 0);
+      st.prefs.shatStart = Math.min(TOTAL_MATN.shat, (st.reached.shat || 0) + 1);
+      st.prefs.durrahStart = Math.min(TOTAL_MATN.durrah, (st.reached.durrah || 0) + 1);
+      UI.reachedMsg = `✓ تم تحديث مستواك: الشاطبية (${toArNum(st.reached.shat)}) • الدرة (${toArNum(st.reached.durrah)})`;
+      saveState();
+      render();
+    });
+
+    const shatOnlyBtn = c.querySelector("#memStartShatOnlyBtn");
+    if (shatOnlyBtn) shatOnlyBtn.addEventListener("click", () => {
+      const start = clampInt((c.querySelector("#memShatStart") || {}).value, 1, TOTAL_MATN.shat, st.prefs.shatStart);
+      const count = Math.max(1, clampInt((c.querySelector("#memShatCount") || {}).value, 1, 30, st.prefs.shatCount || 2));
+      st.prefs.shatStart = start;
+      st.prefs.shatCount = count;
+      st.prefs.useShat = true;
+      saveState();
+      startLadder(getVersesFromStart("shat", start, count), [], "new");
+    });
+
+    const durrahOnlyBtn = c.querySelector("#memStartDurrahOnlyBtn");
+    if (durrahOnlyBtn) durrahOnlyBtn.addEventListener("click", () => {
+      const start = clampInt((c.querySelector("#memDurrahStart") || {}).value, 1, TOTAL_MATN.durrah, st.prefs.durrahStart);
+      const count = Math.max(1, clampInt((c.querySelector("#memDurrahCount") || {}).value, 1, 30, st.prefs.durrahCount || 2));
+      st.prefs.durrahStart = start;
+      st.prefs.durrahCount = count;
+      st.prefs.useDurrah = true;
+      saveState();
+      startLadder([], getVersesFromStart("durrah", start, count), "new");
+    });
+
+    const drMatn = c.querySelector("#memDailyRevMatn");
+    if (drMatn) drMatn.addEventListener("change", () => { st.prefs.dailyRevMatn = drMatn.value; saveState(); render(); });
+    bindNum("#memDailyRevCount", 1, TOTAL_MATN.shat, v => { st.prefs.dailyRevCount = v; });
+    c.querySelectorAll("[data-set-dailyrev]").forEach(b => {
+      b.addEventListener("click", () => {
+        st.prefs.dailyRevCount = parseInt(b.dataset.setDailyrev, 10);
+        saveState();
+        render();
+      });
+    });
+    const resetRevCur = c.querySelector("#memResetDailyRevCursor");
+    if (resetRevCur) resetRevCur.addEventListener("click", () => {
+      st.prefs.dailyRevCursorShat = 1;
+      st.prefs.dailyRevCursorDurrah = 1;
+      saveState();
+      render();
+    });
+    const launchDailyRevFor = (matnMode) => {
+      const cntInput = c.querySelector("#memDailyRevCount");
+      if (cntInput) st.prefs.dailyRevCount = clampInt(cntInput.value, 1, TOTAL_MATN.shat, st.prefs.dailyRevCount || 100);
+      const savedMode = st.prefs.dailyRevMatn;
+      st.prefs.dailyRevMatn = matnMode || savedMode;
+      const ranges = getDailyRevRanges(st);
+      if (!matnMode) saveState();
+      else { st.prefs.dailyRevMatn = savedMode; saveState(); }
+      if (!ranges.length) return;
+      UI.dailyRevSession = { ranges, doneIdx: {} };
+      UI.mode = "daily-rev";
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    };
+    const startDailyRevShat = c.querySelector("#memStartDailyRevShatBtn");
+    if (startDailyRevShat) startDailyRevShat.addEventListener("click", () => launchDailyRevFor("shat"));
+    const startDailyRevDurrah = c.querySelector("#memStartDailyRevDurrahBtn");
+    if (startDailyRevDurrah) startDailyRevDurrah.addEventListener("click", () => launchDailyRevFor("durrah"));
+    const startDailyRev = c.querySelector("#memStartDailyRevBtn");
+    if (startDailyRev) startDailyRev.addEventListener("click", () => launchDailyRevFor(null));
+
+    const crMatn = c.querySelector("#memCustomRevMatn");
+    if (crMatn) crMatn.addEventListener("change", () => { st.prefs.customRevMatn = crMatn.value; saveState(); });
+    const crInp = c.querySelector("#memCustomRevInput");
+    if (crInp) crInp.addEventListener("change", () => { st.prefs.customRevInput = crInp.value; saveState(); });
+    const crPer = c.querySelector("#memCustomRevPer");
+    if (crPer) crPer.addEventListener("change", () => { st.prefs.customRevPerReps = clampInt(crPer.value, 1, 30, 3); saveState(); });
+    const crLink = c.querySelector("#memCustomRevLink");
+    if (crLink) crLink.addEventListener("change", () => { st.prefs.customRevLinkReps = clampInt(crLink.value, 1, 30, 3); saveState(); });
+    const startCustomRev = c.querySelector("#memStartCustomRevBtn");
+    if (startCustomRev) startCustomRev.addEventListener("click", () => {
+      const matn = (crMatn && crMatn.value) || st.prefs.customRevMatn || "shat";
+      const raw = (crInp && crInp.value) || st.prefs.customRevInput || "";
+      const perR = clampInt(crPer && crPer.value, 1, 30, st.prefs.customRevPerReps || 3);
+      const linkR = clampInt(crLink && crLink.value, 1, 30, st.prefs.customRevLinkReps || 3);
+      st.prefs.customRevMatn = matn;
+      st.prefs.customRevInput = raw;
+      st.prefs.customRevPerReps = perR;
+      st.prefs.customRevLinkReps = linkR;
+      saveState();
+
+      const nums = parseCustomVerseNums(raw, TOTAL_MATN[matn]);
+      if (!nums.length) {
+        UI.reachedMsg = "⚠️ اكتب أرقام الأبيات المنسية أولًا (مثال: 15, 22, 40-43).";
+        render();
+        return;
+      }
+      const list = getVersesByNums(matn, nums);
+      startLadder(
+        matn === "shat" ? list : [],
+        matn === "durrah" ? list : [],
+        "review",
+        { perVerseReps: perR, linkReps: linkR }
+      );
+    });
+
+    const pinTaskBtn = c.querySelector("#memPinCustomRevTaskBtn");
+    if (pinTaskBtn) pinTaskBtn.addEventListener("click", () => {
+      const matn = (crMatn && crMatn.value) || st.prefs.customRevMatn || "shat";
+      const raw = ((crInp && crInp.value) || st.prefs.customRevInput || "").trim();
+      const nums = parseCustomVerseNums(raw, TOTAL_MATN[matn]);
+      if (!nums.length) {
+        UI.reachedMsg = "⚠️ اكتب أرقام الأبيات المنسية أولًا (مثال: 15, 22, 40-43).";
+        render();
+        return;
+      }
+      st.prefs.customRevMatn = matn;
+      st.prefs.customRevInput = raw;
+      saveState();
+      if (window.SD_PLANNER && window.SD_PLANNER.addForgottenAbyatTask) {
+        window.SD_PLANNER.addForgottenAbyatTask(matn, raw, "مضافة من قسم حفظ ومراجعة المتن");
+        UI.reachedMsg = `✓ تمت إضافة الأبيات (${raw}) لقائمة مهامك في «🎯 خطتي اليومية»!`;
+      } else {
+        UI.reachedMsg = "⚠️ تعذّر الوصول لقائمة المهام.";
+      }
+      render();
+    });
+    c.querySelectorAll("[data-daily-chunk]").forEach(b => {
+      b.addEventListener("click", () => {
+        if (!UI.dailyRevSession) return;
+        const k = b.dataset.dailyChunk;
+        UI.dailyRevSession.doneIdx[k] = !UI.dailyRevSession.doneIdx[k];
+        render();
+      });
+    });
+    const completeDailyRev = c.querySelector("#memCompleteDailyRevBtn");
+    if (completeDailyRev) completeDailyRev.addEventListener("click", () => {
+      if (!UI.dailyRevSession) return;
+      let totalReviewed = 0;
+      UI.dailyRevSession.ranges.forEach(r => {
+        totalReviewed += r.count;
+        const nextCur = r.end >= r.max ? 1 : (r.end + 1);
+        if (r.matn === "shat") st.prefs.dailyRevCursorShat = nextCur;
+        else st.prefs.dailyRevCursorDurrah = nextCur;
+      });
+      bumpDailyStat(0, totalReviewed, true);
+      UI.reachedMsg = `✓ أحسنت! أتممت مراجعة ${toArNum(totalReviewed)} بيت اليوم وانتقل المؤشر لورد الغد.`;
+      UI.dailyRevSession = null;
+      UI.mode = "idle";
+      saveState();
+      playChime("finish");
+      render();
+    });
+
     // --- مشغّل التكرار ---
     const exitBtn = c.querySelector("#memExitPlayer");
-    if (exitBtn) exitBtn.addEventListener("click", () => { UI.mode = "idle"; render(); });
+    if (exitBtn) exitBtn.addEventListener("click", () => {
+      try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch {}
+      UI.mode = "idle";
+      render();
+    });
+
+    const ttsPlay = c.querySelector("#memTtsPlayBtn");
+    if (ttsPlay) ttsPlay.addEventListener("click", () => {
+      if (!("speechSynthesis" in window)) {
+        alert("متصفحك لا يدعم القراءة الصوتية المدمجة.");
+        return;
+      }
+      let targetVerses = [];
+      if (UI.mode === "quiz" && UI.quiz.queue.length) {
+        targetVerses = [UI.quiz.queue[0]];
+      } else {
+        const step = UI.ladder.steps[UI.ladder.stepIdx];
+        if (step) targetVerses = step.verses;
+      }
+      if (!targetVerses.length) return;
+      const text = targetVerses.map(v => `${v.h1 || ""}، ${v.h2 || ""}`).join(". ").trim();
+      if (!text) return;
+      const rateSel = c.querySelector("#memTtsRate");
+      const rate = rateSel ? parseFloat(rateSel.value) || 0.9 : 0.9;
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = "ar-SA";
+      u.rate = rate;
+      const voices = speechSynthesis.getVoices ? speechSynthesis.getVoices() : [];
+      const arVoice = voices.find(v => (v.lang || "").toLowerCase().startsWith("ar"));
+      if (arVoice) u.voice = arVoice;
+      speechSynthesis.speak(u);
+    });
+    const ttsStop = c.querySelector("#memTtsStopBtn");
+    if (ttsStop) ttsStop.addEventListener("click", () => {
+      try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch {}
+    });
 
     const countBtn = c.querySelector("#memCountBtn");
     if (countBtn) countBtn.addEventListener("click", recordRep);
@@ -1760,6 +2231,16 @@
     render,
     deactivate() { UI.active = false; },
     updateBadge,
-    getStats: getSavedStats
+    getStats: getSavedStats,
+    setCustomReview(matn, range) {
+      const st = loadState();
+      st.prefs.customRevMatn = matn === "durrah" ? "durrah" : "shat";
+      st.prefs.customRevInput = String(range || "").trim();
+      st.prefs.customRevPerReps = st.prefs.customRevPerReps || 3;
+      st.prefs.customRevLinkReps = st.prefs.customRevLinkReps || 3;
+      UI.tab = "memorize";
+      UI.mode = "idle";
+      saveState();
+    }
   };
 })();

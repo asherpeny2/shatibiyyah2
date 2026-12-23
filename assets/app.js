@@ -91,6 +91,9 @@
     if (window.SD_MEMORIZE && window.SD_MEMORIZE.updateBadge) {
       window.SD_MEMORIZE.updateBadge();
     }
+    if (window.SD_PLANNER && window.SD_PLANNER.updateBadge) {
+      window.SD_PLANNER.updateBadge();
+    }
 
     const groups = [
       { key: "part1", title: "الجزء الأول — الأصول (مكتمل)" },
@@ -162,6 +165,7 @@
           <button class="btn btn-outline" data-view-jump="flashcards">⚡ فلاش كاردز المتنين (${toArNum(dueCards)})</button>
           <button class="btn btn-outline" data-view-jump="buhur-flash">🌊 فلاش كاردز البحور (${toArNum(bhDue)})</button>
           <button class="btn btn-outline" data-view-jump="buhur">📖 البحور الزاخرة (ربع بربع)</button>
+          <button class="btn btn-outline" data-view-jump="planner" style="background:#fff8ed;border-color:#e6d7be;color:#7c5624">🎯 خطتي اليومية وبومودورو</button>
         </div>
       </section>
 
@@ -701,9 +705,13 @@
     if (view !== "buhur-flash" && window.SD_BUHUR_FLASH && window.SD_BUHUR_FLASH.deactivate) {
       window.SD_BUHUR_FLASH.deactivate();
     }
+    if (view !== "planner" && window.SD_PLANNER && window.SD_PLANNER.deactivate) {
+      window.SD_PLANNER.deactivate();
+    }
     renderSidebar();
     const main = document.getElementById("mainContent");
     if (view === "home") renderHome();
+    else if (view === "planner" && window.SD_PLANNER) window.SD_PLANNER.render(main);
     else if (view === "memorize" && window.SD_MEMORIZE) window.SD_MEMORIZE.render(main);
     else if (view === "buhur" && window.SD_BUHUR_UI) window.SD_BUHUR_UI.render(main);
     else if (view === "buhur-flash" && window.SD_BUHUR_FLASH) window.SD_BUHUR_FLASH.renderStandalone(main);
@@ -723,6 +731,9 @@
     }
     if (window.SD_BUHUR_FLASH && window.SD_BUHUR_FLASH.deactivate) {
       window.SD_BUHUR_FLASH.deactivate();
+    }
+    if (window.SD_PLANNER && window.SD_PLANNER.deactivate) {
+      window.SD_PLANNER.deactivate();
     }
     renderSidebar();
     renderChapter();

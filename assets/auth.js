@@ -21,7 +21,8 @@
     "sd_bh_srs_v1",
     "sd_bh_stats_v1",
     "sd_mem_state_v1",
-    "sd_mem_custom_v1"
+    "sd_mem_custom_v1",
+    "sd_planner_v1"
   ];
 
   // إنشاء عميل Supabase إن كان متصلًا بالإنترنت والمكتبة محمَّلة
@@ -324,16 +325,17 @@
   function updateTopbarButton() {
     const btn = document.getElementById("authBtn");
     if (!btn) return;
+    const rankLbl = (window.SD_PLANNER && window.SD_PLANNER.getRankBadge) ? window.SD_PLANNER.getRankBadge() : "";
     if (currentSession && currentSession.user) {
       const icon = isAdminSession(currentSession) ? "🛡️" : (syncStatus === "syncing" ? "🔄" : "☁️");
       const name = (currentProfile && currentProfile.full_name) ||
         (currentSession.user.user_metadata && currentSession.user.user_metadata.full_name) ||
         (isAdminSession(currentSession) ? "المشرف" : "حسابي");
       const first = String(name).split(/\s+/)[0];
-      btn.textContent = `${icon} ${first}`;
+      btn.textContent = `${icon} ${first}${rankLbl ? ` • ${rankLbl}` : ""}`;
       btn.classList.add("is-signed");
     } else {
-      btn.textContent = "👤 تسجيل / دخول";
+      btn.textContent = rankLbl ? `👤 دخول • ${rankLbl}` : "👤 تسجيل / دخول";
       btn.classList.remove("is-signed");
     }
   }
@@ -908,6 +910,7 @@
 
   window.SD_AUTH = {
     openModal,
+    refreshTopbar: updateTopbarButton,
     getCurrentUser: () => currentSession ? { mode: isAdminSession(currentSession) ? "admin" : "user", user: currentSession.user, profile: currentProfile } : { mode: "guest" },
     syncNow: () => pushProgressNow(false),
     exportCurrentUser
