@@ -1,0 +1,645 @@
+/* =====================================================================
+   محرّك الفلاش كاردز اليومي الخاص بـ «البحور الزاخرة في شواهد البدور الزاهرة»
+   - نظام تكرار متباعد مستقل SM-2 (مفصول عن فلاش كاردز المتنين!)
+   - كل بطاقة تعرض في الإجابة: القراءات العشر + الدليل من الشاطبية والدرة + مفتاح الفهم
+   - تصفية حسب: الربع | النوع (فرش / أصول) | المستحقّة اليوم فقط
+   - اختصارات: Space للقلب، 1/2/3/4 للتقييم
+   - حفظ محلي أوفلاين (localStorage) + طباعة البطاقات PDF
+   ===================================================================== */
+
+(function () {
+  const STORE_KEY = "sd_bh_srs_v1";
+  const STATS_KEY = "sd_bh_stats_v1";
+  const DAILY_NEW_LIMIT = 10;
+  const DAILY_OLD_LIMIT = 15;
+  const DAILY_TOTAL_LIMIT = DAILY_NEW_LIMIT + DAILY_OLD_LIMIT;
+
+  function todayStr() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+  function addDays(days) {
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+  function toArNum(n) {
+    return String(n).replace(/\d/g, d => "٠١٢٣٤٥٦٧٨٩"[d]);
+  }
+  function escapeHtml(s) {
+    return String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function loadSRS() {
+    try { return JSON.parse(localStorage.getItem(STORE_KEY) || "{}"); }
+    catch { return {}; }
+  }
+  function saveSRS(obj) {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(obj)); } catch {}
+  }
+  function loadStats() {
+    const t = todayStr();
+    try {
+      const s = JSON.parse(localStorage.getItem(STATS_KEY) || "{}");
+      const sameDay = s.todayDate === t;
+      return {
+        streak: s.streak || 0,
+        lastDate: s.lastDate || "",
+        reviewedToday: sameDay ? (s.reviewedToday || 0) : 0,
+        newToday: sameDay ? (s.newToday || 0) : 0,
+        oldToday: sameDay ? (s.oldToday || 0) : 0,
+        bonusNew: sameDay ? (s.bonusNew || 0) : 0,
+        todayDate: t
+      };
+    } catch {
+      return { streak: 0, lastDate: "", reviewedToday: 0, newToday: 0, oldToday: 0, bonusNew: 0, todayDate: t };
+    }
+  }
+  function saveStats(st) {
+    try { localStorage.setItem(STATS_KEY, JSON.stringify(st)); } catch {}
+  }
+
+  function recordReviewStat(isNewCard, rating) {
+    const t = todayStr();
+    const st = loadStats();
+    if (st.lastDate !== t) {
+      const y = new Date();
+      y.setDate(y.getDate() - 1);
+      const yStr = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, "0")}-${String(y.getDate()).padStart(2, "0")}`;
+      st.streak = (st.lastDate === yStr) ? (st.streak + 1) : 1;
+      st.lastDate = t;
+    } else if (st.streak === 0) {
+      st.streak = 1;
+    }
+    if (rating !== 1) {
+      st.reviewedToday += 1;
+      if (isNewCard) st.newToday += 1;
+      else st.oldToday += 1;
+    }
+    st.todayDate = t;
+    saveStats(st);
+  }
+
+  function applyRating(cardId, rating) {
+    const srs = loadSRS();
+    const prev = srs[cardId];
+    const isNewCard = !prev || (prev.reps === 0 && !prev.everLearned);
+    const cur = prev || { reps: 0, interval: 0, ease: 2.5, due: todayStr(), lapses: 0, everLearned: false };
+    if (rating === 1) {
+      cur.reps = 0;
+      cur.interval = 0;
+      cur.ease = Math.max(1.3, cur.ease - 0.2);
+      cur.due = todayStr();
+      cur.lapses = (cur.lapses || 0) + 1;
+    } else if (rating === 2) {
+      cur.interval = cur.reps === 0 ? 1 : Math.max(1, Math.round(cur.interval * 1.2));
+      cur.reps += 1;
+      cur.everLearned = true;
+      cur.ease = Math.max(1.3, cur.ease - 0.15);
+      cur.due = addDays(cur.interval);
+    } else if (rating === 3) {
+      if (cur.reps === 0) cur.interval = 1;
+      else if (cur.reps === 1) cur.interval = 3;
+      else cur.interval = Math.round(cur.interval * cur.ease);
+      cur.reps += 1;
+      cur.everLearned = true;
+      cur.due = addDays(cur.interval);
+    } else if (rating === 4) {
+      if (cur.reps === 0) cur.interval = 4;
+      else if (cur.reps === 1) cur.interval = 7;
+      else cur.interval = Math.round(cur.interval * cur.ease * 1.3);
+      cur.reps += 1;
+      cur.everLearned = true;
+      cur.ease = Math.min(3.2, cur.ease + 0.15);
+      cur.due = addDays(cur.interval);
+    }
+    srs[cardId] = cur;
+    saveSRS(srs);
+    recordReviewStat(isNewCard, rating);
+    return cur;
+  }
+
+  function nextLabel(cardId, rating) {
+    const srs = loadSRS();
+    const cur = srs[cardId] || { reps: 0, interval: 0, ease: 2.5 };
+    if (rating === 1) return "الآن / إعادة";
+    if (rating === 2) return toArNum(cur.reps === 0 ? 1 : Math.max(1, Math.round(cur.interval * 1.2))) + " يوم";
+    if (rating === 3) {
+      if (cur.reps === 0) return "يوم واحد";
+      if (cur.reps === 1) return "٣ أيام";
+      return toArNum(Math.round(cur.interval * cur.ease)) + " يوم";
+    }
+    if (cur.reps === 0) return "٤ أيام";
+    if (cur.reps === 1) return "٧ أيام";
+    return toArNum(Math.round(cur.interval * cur.ease * 1.3)) + " يوم";
+  }
+
+  function getQuarters() {
+    return Array.isArray(window.SD_BUHUR_QUARTERS) ? window.SD_BUHUR_QUARTERS : [];
+  }
+
+  function getAllCards(quarterFilter, kindFilter) {
+    const cards = [];
+    getQuarters().forEach(q => {
+      if (quarterFilter && quarterFilter !== "all" && q.id !== quarterFilter) return;
+      (q.items || []).forEach((it, idx) => {
+        if (kindFilter && kindFilter !== "all" && it.kind !== kindFilter) return;
+        cards.push({
+          id: `bh:${q.id}:${idx}`,
+          qId: q.id,
+          qBadge: q.badge,
+          qTitle: q.title,
+          kind: it.kind,
+          kindLabel: it.kind === "farsh" ? "فرش" : (it.kind === "idgham" ? "إدغام" : (it.kind === "imalah" ? "إمالة" : "أصل")),
+          ayah: it.ayah,
+          word: it.word,
+          readings: it.readings,
+          shatRef: it.shatRef || "الشاطبية",
+          shatVerse: it.shatVerse || "—",
+          durrahRef: it.durrahRef || "الدرة",
+          durrahVerse: it.durrahVerse || "—",
+          key: it.key || ""
+        });
+      });
+    });
+    return cards;
+  }
+
+  function getDueCards(cards) {
+    const srs = loadSRS();
+    const t = todayStr();
+    return cards.filter(c => !srs[c.id] || srs[c.id].due <= t);
+  }
+  function getMasteredCount(cards) {
+    const srs = loadSRS();
+    return cards.filter(c => srs[c.id] && srs[c.id].interval >= 7).length;
+  }
+  function shuffle(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function isCardLearned(srs, cardId) {
+    const e = srs[cardId];
+    return Boolean(e && (e.reps >= 1 || e.everLearned));
+  }
+
+  function splitDailyPool(pool) {
+    const srs = loadSRS();
+    const t = todayStr();
+    const oldDue = [];
+    const newSeq = [];
+    pool.forEach(c => {
+      const e = srs[c.id];
+      if (!e || (e.reps === 0 && !e.everLearned)) {
+        newSeq.push(Object.assign({}, c, { _isNew: true }));
+      } else if (e.due <= t) {
+        oldDue.push(Object.assign({}, c, { _isNew: false, _due: e.due }));
+      }
+    });
+    oldDue.sort((a, b) => (a._due || "").localeCompare(b._due || ""));
+    return { oldDue, newSeq };
+  }
+
+  function buildDailyQueue(pool, extraNewCount) {
+    const st = loadStats();
+    const { oldDue, newSeq } = splitDailyPool(pool);
+    const oldLeft = Math.max(0, DAILY_OLD_LIMIT - st.oldToday);
+    const newAllowed = DAILY_NEW_LIMIT + (st.bonusNew || 0);
+    const newLeft = extraNewCount ? extraNewCount : Math.max(0, newAllowed - st.newToday);
+    const pickedOld = extraNewCount ? [] : oldDue.slice(0, oldLeft);
+    const pickedNew = newSeq.slice(0, newLeft);
+    return {
+      queue: pickedOld.concat(pickedNew),
+      pickedOldCount: pickedOld.length,
+      pickedNewCount: pickedNew.length,
+      totalOldDue: oldDue.length,
+      totalNewLeft: newSeq.length
+    };
+  }
+
+  function getProgressSummary() {
+    const srs = loadSRS();
+    const st = loadStats();
+    const quarters = getQuarters().map((q, idx) => {
+      const items = q.items || [];
+      const total = items.length;
+      let done = 0;
+      items.forEach((_, i) => {
+        if (isCardLearned(srs, `bh:${q.id}:${i}`)) done += 1;
+      });
+      const pct = total ? Math.round((done / total) * 100) : 0;
+      const status = (total > 0 && done >= total) ? "done" : (done > 0 ? "in_progress" : "upcoming");
+      return {
+        id: q.id,
+        order: idx + 1,
+        badge: q.badge || `ربع ${toArNum(idx + 1)}`,
+        shortLabel: q.quarterNum ? `ربع ${toArNum(q.quarterNum)}` : (q.surahRange || q.title),
+        surahRange: q.surahRange || "",
+        title: q.title || "",
+        total,
+        done,
+        pct,
+        status
+      };
+    });
+
+    const completedQuarters = quarters.filter(q => q.status === "done");
+    const inProgress = quarters.filter(q => q.status === "in_progress");
+    const upcoming = quarters.filter(q => q.status === "upcoming");
+    const current = inProgress[0] || upcoming[0] || null;
+    const next = current
+      ? (quarters.slice(quarters.indexOf(current) + 1).find(q => q.status !== "done") || null)
+      : null;
+
+    const totalCards = quarters.reduce((s, q) => s + q.total, 0);
+    const totalDone = quarters.reduce((s, q) => s + q.done, 0);
+    const overallPct = totalCards ? Math.round((totalDone / totalCards) * 100) : 0;
+
+    return {
+      quarters,
+      completedCount: completedQuarters.length,
+      totalQuarters: quarters.length,
+      completedLabels: completedQuarters.map(q => q.shortLabel),
+      current,
+      next,
+      totalCards,
+      totalDone,
+      overallPct,
+      today: {
+        newDone: st.newToday,
+        oldDone: st.oldToday,
+        totalDone: st.reviewedToday,
+        newLimit: DAILY_NEW_LIMIT + (st.bonusNew || 0),
+        oldLimit: DAILY_OLD_LIMIT,
+        dailyLimit: DAILY_TOTAL_LIMIT + (st.bonusNew || 0),
+        streak: st.streak
+      }
+    };
+  }
+
+  function renderTrackerHTML(summary) {
+    const cur = summary.current;
+    const nxt = summary.next;
+    const donePreview = summary.completedLabels.slice(0, 6).join("، ") +
+      (summary.completedLabels.length > 6 ? ` (+${toArNum(summary.completedLabels.length - 6)})` : "");
+
+    return `
+      <section class="tracker-card is-buhur no-print">
+        <div class="tracker-head">
+          <h3 class="tracker-title">📊 متتبّع مسارك في البحور الزاخرة (ربعًا بربع)</h3>
+          <span class="tracker-today-pill">اليوم: ${toArNum(summary.today.newDone)}/${toArNum(summary.today.newLimit)} جديدة + ${toArNum(summary.today.oldDone)}/${toArNum(summary.today.oldLimit)} مراجعة = ${toArNum(summary.today.totalDone)}/${toArNum(summary.today.dailyLimit)}</span>
+        </div>
+
+        <div class="tracker-summary-row">
+          <div class="tracker-kpi">
+            <div class="tracker-kpi-label">الأرباع المكتملة</div>
+            <div class="tracker-kpi-val is-done">${toArNum(summary.completedCount)} / ${toArNum(summary.totalQuarters)} ربعًا</div>
+          </div>
+          <div class="tracker-kpi">
+            <div class="tracker-kpi-label">إجمالي الشواهد المحفوظة</div>
+            <div class="tracker-kpi-val">${toArNum(summary.overallPct)}% (${toArNum(summary.totalDone)}/${toArNum(summary.totalCards)})</div>
+          </div>
+          <div class="tracker-kpi">
+            <div class="tracker-kpi-label">الربع الحالي</div>
+            <div class="tracker-kpi-val is-cur">${cur ? `${escapeHtml(cur.shortLabel)} (${toArNum(cur.pct)}%)` : "أتممتَ الكل! 🎉"}</div>
+          </div>
+        </div>
+
+        ${cur ? `
+          <div class="tracker-bar-wrap">
+            <div class="tracker-bar-meta">
+              <span>تقدّمك في: ${escapeHtml(cur.badge)} — ${escapeHtml(cur.surahRange)}</span>
+              <span>${toArNum(cur.pct)}% (${toArNum(cur.done)} / ${toArNum(cur.total)} بطاقة)</span>
+            </div>
+            <div class="tracker-bar"><div class="tracker-bar-fill" style="width:${cur.pct}%"></div></div>
+            <div class="tracker-next-line">التالي بعده: <strong>${nxt ? `${escapeHtml(nxt.badge)} (${escapeHtml(nxt.surahRange)})` : "ختام المصحف الشريف 🎉"}</strong></div>
+          </div>
+        ` : ""}
+        ${summary.completedCount ? `<div class="tracker-done-list">✓ أنهيت: ${escapeHtml(donePreview)}</div>` : ""}
+
+        <div class="tracker-chips">
+          ${summary.quarters.map(q => {
+            const cls = q.status === "done" ? "is-done" : (cur && q.id === cur.id ? "is-current" : (nxt && q.id === nxt.id ? "is-next" : ""));
+            const label = q.status === "done" ? `✓ ${q.shortLabel}` : `${q.shortLabel}${q.pct ? ` (${toArNum(q.pct)}%)` : ""}`;
+            return `<button type="button" class="tracker-chip ${cls}" data-bh-jump-q="${q.id}" title="${escapeHtml(q.badge)} — ${escapeHtml(q.surahRange)}: ${q.done}/${q.total}">${escapeHtml(label)}</button>`;
+          }).join("")}
+        </div>
+      </section>
+    `;
+  }
+
+  const SESSION = {
+    container: null,
+    activeView: false,
+    inSession: false,
+    quarterFilter: "all",
+    kindFilter: "all",
+    mode: "daily25", // daily25 | dueAll | all
+    queue: [],
+    totalInSession: 0,
+    doneInSession: 0,
+    flipped: false
+  };
+
+  function renderView(container) {
+    if (container) SESSION.container = container;
+    if (!SESSION.container) return;
+    SESSION.activeView = true;
+
+    const allAll = getAllCards("all", "all");
+    const filtered = getAllCards(SESSION.quarterFilter, SESSION.kindFilter);
+    const due = getDueCards(filtered);
+    const dailyPlan = buildDailyQueue(filtered, 0);
+    const mastered = getMasteredCount(allAll);
+    const st = loadStats();
+    const reviewedToday = st.reviewedToday;
+    const summary = getProgressSummary();
+    const plannedCount = SESSION.mode === "daily25"
+      ? dailyPlan.queue.length
+      : (SESSION.mode === "dueAll" ? due.length : filtered.length);
+
+    let html = `
+      <header class="chapter-header">
+        <div class="chapter-kicker">خطة ٢٥ بطاقة يوميًّا (١٠ جديدة تسلسليًّا + ١٥ مراجعة قديمة) • SM-2</div>
+        <h1>🌊 فلاش كاردز البحور الزاخرة اليومية</h1>
+        <p style="margin:0.25rem 0 0;color:var(--muted)">مراجعة يومية مرتّبة <strong>ربعًا بربع</strong> لشواهد <strong>«البحور الزاخرة»</strong>: ١٠ بطاقات جديدة بالترتيب + ١٥ مراجعة قديمة مستحقّة، مع <strong>الدليل الحرفي من الشاطبية والدرة</strong>.</p>
+      </header>
+
+      <div class="fc-stats-grid">
+        <div class="fc-stat accent-copper"><div class="fc-stat-num">${toArNum(dailyPlan.pickedNewCount)} + ${toArNum(dailyPlan.pickedOldCount)}</div><div class="fc-stat-label">خطة الآن (جديدة + مراجعة)</div></div>
+        <div class="fc-stat accent-green"><div class="fc-stat-num">${toArNum(mastered)}</div><div class="fc-stat-label">متقنة (٧+ أيام)</div></div>
+        <div class="fc-stat"><div class="fc-stat-num">${toArNum(reviewedToday)}</div><div class="fc-stat-label">مُراجعة اليوم</div></div>
+        <div class="fc-stat"><div class="fc-stat-num">🔥 ${toArNum(st.streak || 0)}</div><div class="fc-stat-label">سلسلة الأيام</div></div>
+      </div>
+
+      ${!SESSION.inSession ? renderTrackerHTML(summary) : ""}
+    `;
+
+    if (!SESSION.inSession) {
+      html += `
+        <section class="section-card">
+          <h2>إعداد جلسة مراجعة البحور الزاخرة</h2>
+          <div class="fc-controls">
+            <label class="fc-field">
+              <span>الربع</span>
+              <select id="bhFcQuarter">
+                <option value="all" ${SESSION.quarterFilter === "all" ? "selected" : ""}>جميع الأرباع (الترتيب التسلسلي • ${toArNum(allAll.length)} بطاقة)</option>
+                ${getQuarters().map(q => `<option value="${q.id}" ${SESSION.quarterFilter === q.id ? "selected" : ""}>${escapeHtml(q.badge)} — ${escapeHtml(q.surahRange)} (${toArNum((q.items || []).length)})</option>`).join("")}
+              </select>
+            </label>
+            <label class="fc-field">
+              <span>النوع</span>
+              <select id="bhFcKind">
+                <option value="all" ${SESSION.kindFilter === "all" ? "selected" : ""}>الكل (فرش + أصول + مدغم + ممال)</option>
+                <option value="farsh" ${SESSION.kindFilter === "farsh" ? "selected" : ""}>فرش الحروف فقط</option>
+                <option value="usul" ${SESSION.kindFilter === "usul" ? "selected" : ""}>الأصول فقط</option>
+                <option value="idgham" ${SESSION.kindFilter === "idgham" ? "selected" : ""}>المدغم فقط</option>
+                <option value="imalah" ${SESSION.kindFilter === "imalah" ? "selected" : ""}>الممال فقط</option>
+              </select>
+            </label>
+            <label class="fc-field">
+              <span>نظام الجلسة</span>
+              <select id="bhFcMode">
+                <option value="daily25" ${SESSION.mode === "daily25" ? "selected" : ""}>٢٥ يوميًّا (١٠ جديدة + ١٥ مراجعة — تسلسلي)</option>
+                <option value="dueAll" ${SESSION.mode === "dueAll" ? "selected" : ""}>كل المستحقّة اليوم (${toArNum(due.length)})</option>
+                <option value="all" ${SESSION.mode === "all" ? "selected" : ""}>مراجعة حرّة لكل النطاق (${toArNum(filtered.length)})</option>
+              </select>
+            </label>
+          </div>
+          <div class="fc-start-row">
+            <button type="button" class="btn btn-primary" id="bhFcStartBtn" ${plannedCount ? "" : "disabled"}>
+              🌊 ابدأ المراجعة الآن (${toArNum(plannedCount)} بطاقة${SESSION.mode === "daily25" ? ` • ${toArNum(dailyPlan.pickedNewCount)} جديدة + ${toArNum(dailyPlan.pickedOldCount)} مراجعة` : ""})
+            </button>
+            ${(SESSION.mode === "daily25" && dailyPlan.totalNewLeft > 0) ? `<button type="button" class="btn btn-green" id="bhFcMoreNewBtn">+١٠ جديدة (دراسة إضافية)</button>` : ""}
+            <button type="button" class="btn btn-outline" id="bhFcPrintBtn">🖨️ طباعة هذه البطاقات PDF</button>
+            <button type="button" class="btn btn-outline" style="color:#b91c1c" id="bhFcResetBtn">↺ تصفير تقدّم البحور</button>
+          </div>
+          ${(SESSION.mode === "daily25" && !dailyPlan.queue.length) ? `<div class="def-box" style="margin-top:0.85rem">ما شاء الله! أنهيت خطة اليوم في البحور (<strong>${toArNum(st.newToday)}</strong> جديدة + <strong>${toArNum(st.oldToday)}</strong> مراجعة). اضغط <strong>«+١٠ جديدة»</strong> للتقدّم أكثر أو عُد غدًا!</div>` : ""}
+          <div class="fc-hint">اختصارات أثناء المراجعة: اضغط <strong>Space</strong> لإظهار الإجابة والدليل، ثم <strong>1</strong> إعادة • <strong>2</strong> صعب • <strong>3</strong> جيد • <strong>4</strong> سهل.</div>
+        </section>
+      `;
+    } else if (!SESSION.queue.length) {
+      html += `
+        <section class="section-card mem-done-card">
+          <div class="mem-done-icon">🎉</div>
+          <h2>أتممت مراجعة بطاقات البحور الزاخرة!</h2>
+          <p class="mem-done-sub">راجعت <strong>${toArNum(SESSION.doneInSession)}</strong> بطاقة • حصيلة اليوم: <strong>${toArNum(st.newToday)}</strong> جديدة + <strong>${toArNum(st.oldToday)}</strong> مراجعة.</p>
+          <p style="color:var(--muted);margin-top:0">أتممتَ <strong>${toArNum(summary.completedCount)}</strong> ربعًا${summary.current ? ` • الحالي: <strong>${escapeHtml(summary.current.badge)} (${toArNum(summary.current.pct)}%)</strong>` : ""}${summary.next ? ` • التالي: <strong>${escapeHtml(summary.next.badge)}</strong>` : ""}</p>
+          <div class="mem-start-actions">
+            ${dailyPlan.totalNewLeft > 0 ? `<button type="button" class="btn btn-green" id="bhFcSessionMoreNew">+١٠ بطاقات جديدة (زيادة اليوم)</button>` : ""}
+            <button type="button" class="btn btn-primary" id="bhFcBackBtn">العودة للمتتبّع والأرباع</button>
+          </div>
+        </section>
+      `;
+    } else {
+      const card = SESSION.queue[0];
+      const pct = SESSION.totalInSession ? Math.min(100, Math.round((SESSION.doneInSession / SESSION.totalInSession) * 100)) : 0;
+      const kindTag = card._isNew === true
+        ? `<span class="fc-tag-new">جديدة</span>`
+        : (card._isNew === false ? `<span class="fc-tag-old">مراجعة قديمة</span>` : "");
+      html += `
+        <div class="fc-session-bar no-print">
+          <button type="button" class="btn btn-outline mem-sm-btn" id="bhFcBackBtn">→ إنهاء الجلسة</button>
+          <div class="fc-session-prog">
+            <span>${toArNum(SESSION.doneInSession + 1)} / ${toArNum(SESSION.totalInSession)}</span>
+            ${kindTag}
+            <span class="bh-kind-badge ${card.kind}">${card.kindLabel}</span>
+            <span class="bh-ayah-tag">${escapeHtml(card.qBadge)} • ${escapeHtml(card.ayah)}</span>
+          </div>
+        </div>
+        <div class="mem-rep-bar" style="margin-bottom:1rem"><div class="mem-rep-fill" style="width:${pct}%"></div></div>
+
+        <section class="mem-stage-card ${card.kind === "farsh" ? "is-durrah" : "is-shat"}">
+          <div class="bh-quiz-q">
+            <div class="bh-ayah-tag" style="display:inline-block;margin-bottom:0.45rem">${escapeHtml(card.qBadge)} • ${escapeHtml(card.ayah)}</div>
+            <h2 class="bh-word" style="font-size:1.68rem">${card.word}</h2>
+            <p style="color:var(--muted);margin:0.35rem 0 0">اذكر قراءات العشرة في هذا الموضع مع <strong>الدليل من الشاطبية والدرة</strong>.</p>
+          </div>
+
+          <div class="${SESSION.flipped ? "" : "hidden"}" id="bhFcAnswer">
+            <div class="bh-quiz-a">
+              <div class="bh-readings">${card.readings}</div>
+              <div class="bh-evidence-grid">
+                <div class="bh-ev shat">
+                  <div class="bh-ev-head">📘 ${escapeHtml(card.shatRef)}</div>
+                  <div class="bh-ev-verse">${escapeHtml(card.shatVerse)}</div>
+                </div>
+                <div class="bh-ev durrah">
+                  <div class="bh-ev-head">📙 ${escapeHtml(card.durrahRef)}</div>
+                  <div class="bh-ev-verse">${escapeHtml(card.durrahVerse)}</div>
+                </div>
+              </div>
+              ${card.key ? `<div class="bh-key-note"><strong>مفتاح الفهم من البيت:</strong> ${card.key}</div>` : ""}
+            </div>
+            <div class="fc-rating-bar" style="margin-top:1rem">
+              <button type="button" class="rate-btn r-again" data-bh-rate="1"><strong>إعادة</strong><small>1 • ${nextLabel(card.id, 1)}</small></button>
+              <button type="button" class="rate-btn r-hard" data-bh-rate="2"><strong>صعب</strong><small>2 • ${nextLabel(card.id, 2)}</small></button>
+              <button type="button" class="rate-btn r-good" data-bh-rate="3"><strong>جيد</strong><small>3 • ${nextLabel(card.id, 3)}</small></button>
+              <button type="button" class="rate-btn r-easy" data-bh-rate="4"><strong>سهل</strong><small>4 • ${nextLabel(card.id, 4)}</small></button>
+            </div>
+          </div>
+
+          <div class="${SESSION.flipped ? "hidden" : ""} mem-start-actions" id="bhFcFlipWrap" style="margin-top:1.2rem">
+            <button type="button" class="btn btn-primary mem-btn-lg" id="bhFcFlipBtn">إظهار الإجابة والدليل من المتنين (Space)</button>
+          </div>
+        </section>
+      `;
+    }
+
+    SESSION.container.innerHTML = html;
+    bindEvents();
+    updateDueBadge();
+  }
+
+  function rateCurrent(rating) {
+    if (!SESSION.inSession || !SESSION.queue.length) return;
+    const card = SESSION.queue.shift();
+    applyRating(card.id, rating);
+    if (rating === 1) {
+      SESSION.queue.splice(Math.min(3, SESSION.queue.length), 0, card);
+    } else {
+      SESSION.doneInSession += 1;
+    }
+    SESSION.flipped = false;
+    renderView();
+  }
+
+  function printCards(cards) {
+    const printAllEl = document.getElementById("printAllContainer");
+    printAllEl.innerHTML = `
+      <div class="print-fc-header">
+        <h1>فلاش كاردز البحور الزاخرة (مع الدليل من الشاطبية والدرة)</h1>
+        <p>إجمالي البطاقات: ${toArNum(cards.length)} بطاقة.</p>
+      </div>
+      <div class="print-fc-grid">
+        ${cards.map(c => `
+          <div class="print-fc-item">
+            <div class="print-fc-meta">${escapeHtml(c.qBadge)} • ${c.kindLabel} • ${escapeHtml(c.ayah)}</div>
+            <div class="print-fc-q">${c.word}</div>
+            <div class="print-fc-a">
+              <div>${c.readings}</div>
+              <div style="margin-top:2mm;color:#13293d"><strong>الشاطبية:</strong> ${escapeHtml(c.shatVerse)}</div>
+              <div style="margin-top:1mm;color:#7c5624"><strong>الدرة:</strong> ${escapeHtml(c.durrahVerse)}</div>
+            </div>
+          </div>
+        `).join("")}
+      </div>
+    `;
+    document.body.classList.remove("print-study-only");
+    document.body.classList.add("print-all-mode");
+    setTimeout(() => window.print(), 150);
+  }
+
+  function bindEvents() {
+    const c = SESSION.container;
+    if (!c) return;
+
+    const qSel = c.querySelector("#bhFcQuarter");
+    if (qSel) qSel.addEventListener("change", () => { SESSION.quarterFilter = qSel.value; renderView(); });
+    const kSel = c.querySelector("#bhFcKind");
+    if (kSel) kSel.addEventListener("change", () => { SESSION.kindFilter = kSel.value; renderView(); });
+    const mSel = c.querySelector("#bhFcMode");
+    if (mSel) mSel.addEventListener("change", () => { SESSION.mode = mSel.value; renderView(); });
+
+    const start = (extraNew) => {
+      const filtered = getAllCards(SESSION.quarterFilter, SESSION.kindFilter);
+      let list;
+      if (extraNew) {
+        const st = loadStats();
+        st.bonusNew = (st.bonusNew || 0) + extraNew;
+        saveStats(st);
+        list = buildDailyQueue(filtered, extraNew).queue;
+      } else if (SESSION.mode === "daily25") {
+        list = buildDailyQueue(filtered, 0).queue;
+      } else if (SESSION.mode === "dueAll") {
+        list = shuffle(getDueCards(filtered));
+      } else {
+        list = shuffle(filtered);
+      }
+      if (!list.length) return;
+      SESSION.queue = list;
+      SESSION.totalInSession = list.length;
+      SESSION.doneInSession = 0;
+      SESSION.flipped = false;
+      SESSION.inSession = true;
+      renderView();
+    };
+    const sb = c.querySelector("#bhFcStartBtn");
+    if (sb) sb.addEventListener("click", () => start(0));
+    const mn = c.querySelector("#bhFcMoreNewBtn");
+    if (mn) mn.addEventListener("click", () => start(10));
+    const smn = c.querySelector("#bhFcSessionMoreNew");
+    if (smn) smn.addEventListener("click", () => start(10));
+
+    c.querySelectorAll("[data-bh-jump-q]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        SESSION.quarterFilter = btn.dataset.bhJumpQ;
+        renderView();
+      });
+    });
+
+    const pr = c.querySelector("#bhFcPrintBtn");
+    if (pr) pr.addEventListener("click", () => printCards(getAllCards(SESSION.quarterFilter, SESSION.kindFilter)));
+
+    const rs = c.querySelector("#bhFcResetBtn");
+    if (rs) rs.addEventListener("click", () => {
+      if (confirm("هل تريد تصفير تقدّم مراجعة بطاقات البحور الزاخرة؟")) {
+        localStorage.removeItem(STORE_KEY);
+        localStorage.removeItem(STATS_KEY);
+        renderView();
+      }
+    });
+
+    const bb = c.querySelector("#bhFcBackBtn");
+    if (bb) bb.addEventListener("click", () => { SESSION.inSession = false; renderView(); });
+
+    const fb = c.querySelector("#bhFcFlipBtn");
+    if (fb) fb.addEventListener("click", () => { SESSION.flipped = true; renderView(); });
+
+    c.querySelectorAll("[data-bh-rate]").forEach(b => {
+      b.addEventListener("click", () => rateCurrent(parseInt(b.dataset.bhRate, 10)));
+    });
+  }
+
+  function updateDueBadge() {
+    const el = document.getElementById("buhurDueBadge");
+    if (!el) return;
+    const plan = buildDailyQueue(getAllCards("all", "all"), 0);
+    el.textContent = toArNum(plan.queue.length);
+  }
+
+  document.addEventListener("keydown", e => {
+    if (!SESSION.activeView || !SESSION.inSession || !SESSION.container || !document.body.contains(SESSION.container)) return;
+    if (["INPUT", "TEXTAREA", "SELECT"].includes((e.target || {}).tagName)) return;
+    if (e.code === "Space" && !SESSION.flipped) {
+      e.preventDefault();
+      SESSION.flipped = true;
+      renderView();
+    } else if (SESSION.flipped && ["1", "2", "3", "4"].includes(e.key)) {
+      rateCurrent(parseInt(e.key, 10));
+    }
+  });
+
+  window.SD_BUHUR_FLASH = {
+    getAllCards,
+    getDueCards,
+    getProgressSummary,
+    buildDailyQueue,
+    updateDueBadge,
+    deactivate() { SESSION.activeView = false; },
+    renderStandalone(container) {
+      SESSION.inSession = false;
+      SESSION.mode = "daily25";
+      renderView(container);
+    }
+  };
+})();

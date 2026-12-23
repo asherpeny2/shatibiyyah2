@@ -1,0 +1,12 @@
+{
+  "name": "الشاطبية والدرة — المذكرة الشاملة التفاعلية",
+  "short_name": "الشاطبية والدرة",
+  "description": "شرح الشاطبية والدرة والبحور الزاخرة مع الحفظ والفلاش كاردز اليومية (١٠ جديدة + ١٥ مراجعة) — يعمل أوفلاين بالكامل.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "dir": "rtl",
+  "lang": "ar",
+  "background_color": "#f6f8fa",
+  "theme_color": "#13293d",
+  "orientation": "any"
+}

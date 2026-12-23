@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>الشاطبية والدرة — المذكرة الشاملة التفاعلية (الأصول)</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#13293d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="الشاطبية والدرة">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <!-- شريط التنقل العلوي -->
+  <header class="topbar no-print">
+    <div class="topbar-right">
+      <button id="sidebarToggle" class="icon-btn" title="إظهار/إخفاء القائمة" aria-label="القائمة">☰</button>
+      <div class="brand" id="goHome" role="button" tabindex="0">
+        <span class="brand-title">الشاطبيّة والدُّرّة</span>
+        <span class="brand-sub">الشرح الشامل المبسّط • القراءات العشر الصغرى</span>
+      </div>
+    </div>
+
+    <div class="topbar-search">
+      <input type="search" id="searchInput" placeholder="ابحث في الأبيات، الرموز، التعريفات، المسائل، الأسئلة..." autocomplete="off">
+      <div id="searchResults" class="search-results hidden"></div>
+    </div>
+
+    <div class="topbar-actions">
+      <button id="authBtn" class="btn btn-outline auth-top-btn" title="تسجيل الدخول / حسابي / أوفلاين">👤 تسجيل / دخول</button>
+      <button id="fontDec" class="icon-btn" title="تصغير الخط">A-</button>
+      <button id="fontInc" class="icon-btn" title="تكبير الخط">A+</button>
+      <div class="print-menu">
+        <button id="printBtn" class="btn btn-primary" title="طباعة أو حفظ كـ PDF">🖨️ طباعة / PDF</button>
+        <div id="printDropdown" class="print-dropdown hidden">
+          <button data-print-mode="chapter-study">طباعة الباب الحالي (شرح فقط)</button>
+          <button data-print-mode="chapter-full">طباعة الباب الحالي (شرح + أسئلة وإجابات)</button>
+          <hr>
+          <button data-print-mode="all-study">طباعة كل أبواب الأصول (٢١ بابًا — شرح فقط)</button>
+          <button data-print-mode="all-full">طباعة كل أبواب الأصول (شامل الأسئلة والإجابات)</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- الهيكل الرئيسي -->
+  <div class="layout">
+    <!-- القائمة الجانبية -->
+    <aside id="sidebar" class="sidebar no-print">
+      <div class="progress-box">
+        <div class="progress-header">
+          <span>تقدّم المذاكرة (الأصول)</span>
+          <strong id="progressText">٠%</strong>
+        </div>
+        <div class="progress-bar">
+          <div id="progressFill" class="progress-fill"></div>
+        </div>
+      </div>
+
+      <div class="sidebar-quick">
+        <button class="quick-btn" data-view="home" style="grid-column:1 / -1">🏠 الرئيسية والفهرس</button>
+        <button class="quick-btn quick-mem" data-view="memorize">📿 حفظ ومراجعة المتن <span id="memBadge" class="mem-badge">٠</span></button>
+        <button class="quick-btn quick-flash" data-view="flashcards">⚡ فلاش كاردز المتنين يومي <span id="dueBadge" class="due-badge">٠</span></button>
+        <button class="quick-btn quick-buhur-flash" data-view="buhur-flash">🌊 فلاش كاردز البحور يومي <span id="buhurDueBadge" class="due-badge">٠</span></button>
+        <button class="quick-btn quick-buhur" data-view="buhur">📖 البحور الزاخرة (ربع بربع)</button>
+        <button class="quick-btn" data-view="issue-map">🧭 أين أجد المسألة؟</button>
+        <button class="quick-btn" data-view="symbols-ref">🔑 مرجع الرموز</button>
+        <button class="quick-btn" data-view="sources" style="grid-column:1 / -1">📚 المصادر والمنهج وطريقة الطباعة</button>
+      </div>
+
+      <nav id="chapterNav" class="chapter-nav" aria-label="فهرس الأبواب"></nav>
+    </aside>
+
+    <!-- المحتوى الرئيسي -->
+    <main id="mainContent" class="main-content">
+      <!-- يُملأ ديناميكيًا عبر app.js -->
+    </main>
+  </div>
+
+  <!-- منطقة الطباعة الكاملة (تظهر فقط عند طباعة الكل) -->
+  <div id="printAllContainer" class="print-all-container"></div>
+
+  <!-- البيانات (تعمل محليًا عبر file:// بدون خادم) -->
+  <script src="data/chapters.js"></script>
+  <script src="data/part1_intro.js"></script>
+  <script src="data/part1_basics.js"></script>
+  <script src="data/part1_idgham.js"></script>
+  <script src="data/part1_madd.js"></script>
+  <script src="data/part1_bank_1_6.js"></script>
+  <script src="data/part1_bank_7_11.js"></script>
+  <script src="data/part2_hamz.js"></script>
+  <script src="data/part2_idgham_imalah.js"></script>
+  <script src="data/part2_end.js"></script>
+  <script src="data/farsh/baqarah_part1.js"></script>
+  <script src="data/farsh/baqarah_part2.js"></script>
+  <script src="data/farsh/baqarah_part3.js"></script>
+  <script src="data/farsh/baqarah_part4.js"></script>
+  <script src="data/farsh/baqarah_part5.js"></script>
+  <script src="data/farsh/imran_part1.js"></script>
+  <script src="data/farsh/imran_part2.js"></script>
+  <script src="data/farsh/imran_part3.js"></script>
+  <script src="data/farsh/imran_part4.js"></script>
+  <script src="data/farsh/nisa_part1.js"></script>
+  <script src="data/farsh/nisa_part2.js"></script>
+  <script src="data/farsh/nisa_part3.js"></script>
+  <script src="data/farsh/maidah_part1.js"></script>
+  <script src="data/farsh/maidah_part2.js"></script>
+  <script src="data/farsh/anam_part1.js"></script>
+  <script src="data/farsh/anam_part2.js"></script>
+  <script src="data/farsh/anam_part3.js"></script>
+  <script src="data/farsh/araf_part1.js"></script>
+  <script src="data/farsh/araf_part2.js"></script>
+  <script src="data/farsh/araf_part3.js"></script>
+  <script src="data/farsh/anfal_part1.js"></script>
+  <script src="data/farsh/anfal_part2.js"></script>
+  <script src="data/farsh/tawbah_part1.js"></script>
+  <script src="data/farsh/tawbah_part2.js"></script>
+  <script src="data/farsh/tawbah_part3.js"></script>
+  <script src="data/farsh/yunus_part1.js"></script>
+  <script src="data/farsh/yunus_part2.js"></script>
+  <script src="data/farsh/hud_part1.js"></script>
+  <script src="data/farsh/hud_part2.js"></script>
+  <script src="data/farsh/yusuf_part1.js"></script>
+  <script src="data/farsh/yusuf_part2.js"></script>
+  <script src="data/farsh/rad_ibrahim.js"></script>
+  <script src="data/farsh/hijr_nahl.js"></script>
+  <script src="data/farsh/isra_kahf.js"></script>
+  <script src="data/farsh/maryam_taha.js"></script>
+  <script src="data/farsh/anbiya_hajj.js"></script>
+  <script src="data/farsh/muminun_nur.js"></script>
+  <script src="data/farsh/furqan_shuara.js"></script>
+  <script src="data/farsh/naml_qasas.js"></script>
+  <script src="data/farsh/ankabut_rum.js"></script>
+  <script src="data/farsh/luqman_sajdah.js"></script>
+  <script src="data/farsh/ahzab_saba.js"></script>
+  <script src="data/farsh/fatir_yasin.js"></script>
+  <script src="data/farsh/saffat_sad.js"></script>
+  <script src="data/farsh/zumar_ghafir.js"></script>
+  <script src="data/farsh/fussilat_shura_zukhruf_dukhan.js"></script>
+  <script src="data/farsh/jathiyah_ahqaf_muhammad_fath.js"></script>
+  <script src="data/farsh/hujurat_qaf_dhariyat_tur.js"></script>
+  <script src="data/farsh/najm_qamar_rahman_waqiah.js"></script>
+  <script src="data/farsh/hadid_mujadilah_hashr_mumtahanah.js"></script>
+  <script src="data/farsh/saff_jumuah_munafiqun_taghabun.js"></script>
+  <script src="data/farsh/talaq_tahrim_mulk_qalam.js"></script>
+  <script src="data/farsh/haqqah_maarij_nuh_jinn.js"></script>
+  <script src="data/farsh/muzzammil_muddaththir_qiyamah_insan.js"></script>
+  <script src="data/farsh/mursalat_naba_naziat_abasa.js"></script>
+  <script src="data/farsh/juz30_takwir_mutaffifin.js"></script>
+  <script src="data/farsh/juz30_inshiqaq_fajar.js"></script>
+  <script src="data/farsh/juz30_balad_bayyinah.js"></script>
+  <script src="data/farsh/juz30_zalzalah_nas.js"></script>
+  <script src="data/farsh/takbir_makharij.js"></script>
+  <script src="data/buhur/juz01.js"></script>
+  <script src="data/buhur/juz02.js"></script>
+  <script src="data/buhur/juz03_baqarah_end.js"></script>
+  <script src="data/buhur/juz03_imran.js"></script>
+  <script src="data/buhur/juz04_imran.js"></script>
+  <script src="data/buhur/juz04_05_nisa.js"></script>
+  <script src="data/buhur/juz05_06_nisa.js"></script>
+  <script src="data/buhur/juz06_07_maidah.js"></script>
+  <script src="data/buhur/juz07_08_anam.js"></script>
+  <script src="data/buhur/juz08_09_araf.js"></script>
+  <script src="data/buhur/juz09_10_anfal.js"></script>
+  <script src="data/buhur/juz10_11_tawbah.js"></script>
+  <script src="data/buhur/juz11_yunus.js"></script>
+  <script src="data/buhur/juz11_12_hud.js"></script>
+  <script src="data/buhur/juz12_13_yusuf.js"></script>
+  <script src="data/buhur/juz13_rad_ibrahim.js"></script>
+  <script src="data/buhur/juz14_hijr_nahl.js"></script>
+  <script src="data/buhur/juz15_isra_kahf.js"></script>
+  <script src="data/buhur/juz16_maryam_taha.js"></script>
+  <script src="data/buhur/juz17_anbiya_hajj.js"></script>
+  <script src="data/buhur/juz18_muminun_nur_furqan.js"></script>
+  <script src="data/buhur/juz19_furqan_shuara_naml.js"></script>
+  <script src="data/buhur/juz20_naml_qasas_ankabut.js"></script>
+  <script src="data/buhur/juz21_ankabut_rum.js"></script>
+  <script src="data/buhur/juz21_luqman_sajdah_ahzab.js"></script>
+  <script src="data/buhur/juz22_ahzab_saba_fatir_yasin.js"></script>
+  <script src="data/buhur/juz23_yasin_saffat_sad_zumar.js"></script>
+  <script src="data/buhur/juz24_zumar_ghafir.js"></script>
+  <script src="data/buhur/juz24_25_hawamim.js"></script>
+  <script src="data/buhur/juz26_ahqaf_dhariyat.js"></script>
+  <script src="data/buhur/juz27_dhariyat_hadid.js"></script>
+  <script src="data/buhur/juz28_mujadilah_mumtahanah.js"></script>
+  <script src="data/buhur/juz28_saff_tahrim.js"></script>
+  <script src="data/buhur/juz29_tabarak.js"></script>
+  <script src="data/buhur/juz30_naba_abasa.js"></script>
+  <script src="data/buhur/juz30_takwir_nas.js"></script>
+  <script src="data/buhur/enrich_baqarah.js"></script>
+  <script src="data/buhur/enrich_imran.js"></script>
+  <script src="data/buhur/enrich_nisa.js"></script>
+  <script src="data/buhur/normalize_buhur.js"></script>
+  <script src="data/sd_data_bridge.js"></script>
+  <script src="assets/flashcards.js"></script>
+  <script src="assets/memorize.js"></script>
+  <script src="assets/buhur.js"></script>
+  <script src="assets/buhur_flashcards.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0"></script>
+  <script src="assets/supabase_config.js"></script>
+  <script src="assets/auth.js"></script>
+  <script src="assets/app.js"></script>
+  <script>
+    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.protocol === "http:")) {
+      navigator.serviceWorker.register("sw.js").catch(() => {});
+    }
+  </script>
+</body>
+</html>
