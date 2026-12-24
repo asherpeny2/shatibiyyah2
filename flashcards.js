@@ -456,7 +456,8 @@
     active: false,
     inlineContainer: null,
     isStandalone: false,
-    leechToast: ""
+    leechToast: "",
+    lastUndo: null
   };
 
   function startSession(opts) {
@@ -479,6 +480,7 @@
     SESSION.doneInSession = 0;
     SESSION.flipped = false;
     SESSION.leechToast = "";
+    SESSION.lastUndo = null;
     SESSION.active = true;
     renderCurrentDeck(opts.container, opts.isStandalone);
   }
@@ -621,11 +623,14 @@
           <p>راجعتَ في هذه الجلسة <strong>${toArNum(SESSION.doneInSession)}</strong> بطاقة • حصيلة اليوم: <strong>${toArNum(stats.newToday)}</strong> جديدة + <strong>${toArNum(stats.oldToday)}</strong> مراجعة = <strong>${toArNum(revToday)}</strong> (سلسلة الأيام: <strong>${toArNum(stats.streak)}</strong>).</p>
           ${sumDone && sumDone.current ? `<p style="color:var(--muted)">أتممتَ <strong>${toArNum(sumDone.completedCount)}</strong> بابًا • الحالي: <strong>${escapeHtml(sumDone.current.title)} (${toArNum(sumDone.current.pct)}%)</strong>${sumDone.next ? ` • التالي: <strong>${escapeHtml(sumDone.next.title)}</strong>` : ""}</p>` : ""}
           <div style="display:flex;justify-content:center;gap:0.6rem;flex-wrap:wrap;margin-top:1rem">
+            ${SESSION.lastUndo ? `<button class="btn btn-outline fc-undo-btn" id="fcUndoBtn">↶ تراجع عن آخر بطاقة (Z)</button>` : ""}
             ${dailyPlan.totalNewLeft > 0 ? `<button class="btn btn-green" id="fcSessionMoreNew">+١٠ بطاقات جديدة (زيادة اليوم)</button>` : ""}
             <button class="btn btn-primary" id="fcNewBtn">العودة للمتتبّع والإعدادات</button>
           </div>
         </section>
       `;
+      const ubDone = container.querySelector("#fcUndoBtn");
+      if (ubDone) ubDone.addEventListener("click", undoLastRating);
       const sm = container.querySelector("#fcSessionMoreNew");
       if (sm) sm.addEventListener("click", () => startSession({ container, isStandalone, extraNew: 10 }));
       container.querySelector("#fcNewBtn").addEventListener("click", () => {
@@ -645,7 +650,10 @@
 
     container.innerHTML = `
       <div class="fc-session-bar">
-        <button class="btn btn-outline" id="fcExitBtn">← إنهاء الجلسة</button>
+        <div style="display:flex;gap:0.35rem;align-items:center">
+          <button class="btn btn-outline" id="fcExitBtn">← إنهاء الجلسة</button>
+          ${SESSION.lastUndo ? `<button class="btn btn-outline fc-undo-btn" id="fcUndoBtn" title="تراجع عن آخر تقييم (Z)">↶ تراجع</button>` : ""}
+        </div>
         <div class="fc-session-prog">
           <span>تقدّم الجلسة: ${toArNum(SESSION.doneInSession)} / ${toArNum(total)}</span>
           <div class="progress-bar" style="width:160px"><div class="progress-fill" style="width:${pct}%"></div></div>
@@ -665,9 +673,17 @@
             <div class="fc-meta">الإجابة النموذجية • <span>الباب ${card.chNum} — ${card.chTitle}</span></div>
             <div class="fc-content fc-back-text">${card.back}</div>
             ${card.ref ? `<div class="fc-ref">المرجع: ${card.ref}</div>` : ""}
+            <div class="fc-note-box" data-stop-flip="1">
+              <label for="fcCardNoteIn">📝 ملاحظتي الخاصة (تُحفظ وتتزامن مع السحابة):</label>
+              <div class="fc-note-row">
+                <input type="text" id="fcCardNoteIn" value="${escapeHtml(window.SD_UTILS && window.SD_UTILS.getCardNote ? window.SD_UTILS.getCardNote(`m:${card.id}`) : "")}" placeholder="اكتب تنبيه الشيخ أو رابط حفظ خاص بك...">
+                <button type="button" class="btn btn-outline mem-xs-btn" id="fcSaveNoteBtn">حفظ</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
+      ${SESSION.flipped ? `<div class="fc-swipe-hint no-print">على الموبايل: اسحب يمينًا = <strong>جيد ✓</strong> • يسارًا = <strong>إعادة ↺</strong></div>` : ""}
 
       <div class="fc-rating-bar ${SESSION.flipped ? "" : "hidden"}" id="fcRatingBar">
         <button class="rate-btn r-again" data-rate="1"><strong>١ • إعادة</strong><small>${nextLabel(card.id, 1)}</small></button>
@@ -688,24 +704,83 @@
       if (fb) fb.parentElement.classList.toggle("hidden", SESSION.flipped);
     };
 
-    container.querySelector("#fcCardEl").addEventListener("click", doFlip);
+    const cardEl = container.querySelector("#fcCardEl");
+    cardEl.addEventListener("click", e => {
+      if (e.target && e.target.closest && e.target.closest('[data-stop-flip="1"]')) return;
+      doFlip();
+    });
+    const noteSaveBtn = container.querySelector("#fcSaveNoteBtn");
+    const noteInput = container.querySelector("#fcCardNoteIn");
+    if (noteSaveBtn && noteInput) {
+      const saveNote = () => {
+        if (window.SD_UTILS && window.SD_UTILS.setCardNote) {
+          window.SD_UTILS.setCardNote(`m:${card.id}`, noteInput.value);
+          if (window.SD_UTILS.toast) window.SD_UTILS.toast("📝 تم حفظ ملاحظتك على البطاقة!", "ok", 1800);
+        }
+      };
+      noteSaveBtn.addEventListener("click", saveNote);
+      noteInput.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); saveNote(); } });
+    }
+    // إيماءات السحب على الموبايل (يمين = جيد | يسار = إعادة)
+    let swX = 0, swY = 0, swActive = false;
+    cardEl.addEventListener("touchstart", e => {
+      if (!SESSION.flipped || !e.touches || !e.touches[0]) return;
+      if (e.target && e.target.closest && e.target.closest('[data-stop-flip="1"]')) return;
+      swX = e.touches[0].clientX; swY = e.touches[0].clientY; swActive = true;
+    }, { passive: true });
+    cardEl.addEventListener("touchend", e => {
+      if (!swActive || !SESSION.flipped || !e.changedTouches || !e.changedTouches[0]) return;
+      swActive = false;
+      const dx = e.changedTouches[0].clientX - swX;
+      const dy = e.changedTouches[0].clientY - swY;
+      if (Math.abs(dx) < 80 || Math.abs(dy) > Math.abs(dx)) return;
+      rateCurrent(dx > 0 ? 3 : 1);
+    }, { passive: true });
     const fb = container.querySelector("#fcFlipBtn");
     if (fb) fb.addEventListener("click", doFlip);
 
     container.querySelector("#fcExitBtn").addEventListener("click", () => {
       SESSION.active = false;
       SESSION.leechToast = "";
+      SESSION.lastUndo = null;
       renderCurrentDeck(container, isStandalone);
     });
+    const ub = container.querySelector("#fcUndoBtn");
+    if (ub) ub.addEventListener("click", undoLastRating);
 
     container.querySelectorAll(".rate-btn").forEach(btn => {
       btn.addEventListener("click", () => rateCurrent(parseInt(btn.dataset.rate, 10)));
     });
   }
 
+  function undoLastRating() {
+    const u = SESSION.lastUndo;
+    if (!u || !SESSION.active) return;
+    const srs = loadSRS();
+    if (u.hadPrevSRS) srs[u.card.id] = u.prevSRS;
+    else delete srs[u.card.id];
+    saveSRS(srs);
+    saveStats(u.prevStats);
+    if (u.reinsertedPos !== null && u.reinsertedPos >= 0 && u.reinsertedPos < SESSION.queue.length && SESSION.queue[u.reinsertedPos] === u.card) {
+      SESSION.queue.splice(u.reinsertedPos, 1);
+    }
+    SESSION.queue.unshift(u.card);
+    SESSION.doneInSession = u.doneBefore;
+    SESSION.flipped = true;
+    SESSION.leechToast = "";
+    SESSION.lastUndo = null;
+    if (window.SD_UTILS && window.SD_UTILS.toast) window.SD_UTILS.toast("↶ تم التراجع عن آخر تقييم.", "ok", 2000);
+    renderCurrentDeck(SESSION.inlineContainer, SESSION.isStandalone);
+  }
+
   function rateCurrent(rating) {
     if (!SESSION.active || !SESSION.queue.length) return;
     const card = SESSION.queue.shift();
+    const srsBefore = loadSRS();
+    const hadPrevSRS = Object.prototype.hasOwnProperty.call(srsBefore, card.id);
+    const prevSRS = hadPrevSRS ? Object.assign({}, srsBefore[card.id]) : null;
+    const prevStats = Object.assign({}, loadStats());
+    const doneBefore = SESSION.doneInSession;
     const updated = applyRating(card.id, rating);
     SESSION.leechToast = "";
     if (rating === 1 && (updated.lapses || 0) >= LEECH_THRESHOLD) {
@@ -717,13 +792,15 @@
       }
       SESSION.leechToast = `⚠️ رُصدت بطاقة صعبة (${toArNum(updated.lapses)} أخطاء) وأُضيفت تلقائيًّا إلى مهامك للتثبيت!`;
     }
+    let reinsertedPos = null;
     if (rating === 1) {
       // إعادة إدراج البطاقة بعد ٣ بطاقات في نفس الجلسة
-      const pos = Math.min(3, SESSION.queue.length);
-      SESSION.queue.splice(pos, 0, card);
+      reinsertedPos = Math.min(3, SESSION.queue.length);
+      SESSION.queue.splice(reinsertedPos, 0, card);
     } else {
       SESSION.doneInSession += 1;
     }
+    SESSION.lastUndo = { card, hadPrevSRS, prevSRS, prevStats, doneBefore, reinsertedPos };
     SESSION.flipped = false;
     renderCurrentDeck(SESSION.inlineContainer, SESSION.isStandalone);
   }
@@ -773,6 +850,9 @@
       if (fb) fb.parentElement.classList.toggle("hidden", SESSION.flipped);
     } else if (SESSION.flipped && ["1", "2", "3", "4"].includes(e.key)) {
       rateCurrent(parseInt(e.key, 10));
+    } else if ((e.key === "z" || e.key === "Z" || e.key === "ئ") && SESSION.lastUndo) {
+      e.preventDefault();
+      undoLastRating();
     }
   });
 

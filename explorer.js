@@ -113,13 +113,37 @@
     return SEARCH_CACHE;
   }
 
+  function escapeRegExp(s) {
+    return String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+  function tokenMatchesHay(hay, tok) {
+    // للرموز القصيرة (١–٣ أحرف مثل: حز، فز، عم، حق، ش) نتحقق من حدود الكلمة العربية حتى لا تطابق أجزاء كلمات مثل "أحزاب"!
+    if (tok.length <= 3) {
+      const padded = ` ${hay.replace(/[^\u0621-\u064Aa-z0-9]+/gi, " ")} `;
+      return padded.includes(` ${tok} `) || padded.includes(` و${tok} `) || padded.includes(` ب${tok} `);
+    }
+    return hay.includes(tok);
+  }
+  function highlightQuery(rawHtml, query) {
+    const qNorm = normAr(query);
+    if (!qNorm || qNorm.length < 2) return rawHtml;
+    // تمييز آمن في النص الظاهر فقط (خارج وسوم HTML)
+    const escToks = query.trim().split(/\s+/).filter(t => t.length >= 2).map(escapeRegExp);
+    if (!escToks.length) return rawHtml;
+    const re = new RegExp(`(${escToks.join("|")})`, "gi");
+    return String(rawHtml || "").replace(/(<[^>]+>)|([^<]+)/g, (m, tag, txt) => {
+      if (tag) return tag;
+      return txt.replace(re, '<mark class="ex-hl">$1</mark>');
+    });
+  }
+
   function runSearch() {
     const cache = ensureCache();
     const qNorm = normAr(UI.query);
     if (!qNorm) return [];
     const tokens = qNorm.split(" ").filter(Boolean);
     const out = [];
-    const match = item => tokens.every(tk => item.hay.includes(tk));
+    const match = item => tokens.every(tk => tokenMatchesHay(item.hay, tk));
 
     if (UI.source === "all" || UI.source === "buhur") {
       cache.buhur.forEach(it => {
@@ -189,12 +213,12 @@
                     <span class="bh-kind-badge ${it.kind === "matn" ? "usul" : it.kind}">${escapeHtml(it.kindLabel)}</span>
                     <span class="bh-ayah-tag">${escapeHtml(it.badge)}</span>
                   </div>
-                  <div class="ex-res-title">${it.title}</div>
-                  <div class="ex-res-body">${it.body}</div>
+                  <div class="ex-res-title">${highlightQuery(it.title, UI.query)}</div>
+                  <div class="ex-res-body">${highlightQuery(it.body, UI.query)}</div>
                   ${it.source === "buhur" ? `
                     <div class="bh-evidence-grid" style="margin-top:0.5rem">
-                      <div class="bh-ev shat"><div class="bh-ev-head">📘 ${escapeHtml(it.shatRef)}</div><div class="bh-ev-verse">${escapeHtml(it.shatVerse)}</div></div>
-                      <div class="bh-ev durrah"><div class="bh-ev-head">📙 ${escapeHtml(it.durrahRef)}</div><div class="bh-ev-verse">${escapeHtml(it.durrahVerse)}</div></div>
+                      <div class="bh-ev shat"><div class="bh-ev-head">📘 ${escapeHtml(it.shatRef)}</div><div class="bh-ev-verse">${highlightQuery(escapeHtml(it.shatVerse), UI.query)}</div></div>
+                      <div class="bh-ev durrah"><div class="bh-ev-head">📙 ${escapeHtml(it.durrahRef)}</div><div class="bh-ev-verse">${highlightQuery(escapeHtml(it.durrahVerse), UI.query)}</div></div>
                     </div>
                   ` : (it.ref ? `<div class="qa-ref" style="margin-top:0.35rem">المرجع: ${it.ref}</div>` : "")}
                 </article>

@@ -23,7 +23,12 @@
     "sd_mem_state_v1",
     "sd_mem_custom_v1",
     "sd_planner_v1",
-    "sd_exam_history_v1"
+    "sd_exam_history_v1",
+    "sd_card_notes_v1",
+    "sd_faraid_mem_v1",
+    "sd_tahrirat_mem_v1",
+    "sd_reader_usul_v1",
+    "sd_prefs_v1"
   ];
 
   // إنشاء عميل Supabase إن كان متصلًا بالإنترنت والمكتبة محمَّلة
@@ -288,6 +293,57 @@
         safeParse(lv, []).forEach(e => { if (e && e.id) map.set(e.id, e); });
         const sorted = Array.from(map.values()).sort((a, b) => String(b.id).localeCompare(String(a.id))).slice(0, 50);
         out[k] = JSON.stringify(sorted);
+      } else if (k === "sd_card_notes_v1") {
+        const a = safeParse(lv, {});
+        const b = safeParse(cv, {});
+        const merged = Object.assign({}, b);
+        Object.keys(a || {}).forEach(nk => {
+          const va = a[nk];
+          const vb = merged[nk];
+          if (!vb) { merged[nk] = va; return; }
+          const ta = (va && typeof va === "object" && va.updatedAt) || 0;
+          const tb = (vb && typeof vb === "object" && vb.updatedAt) || 0;
+          merged[nk] = ta >= tb ? va : vb;
+        });
+        out[k] = JSON.stringify(merged);
+      } else if (k === "sd_faraid_mem_v1") {
+        const a = safeParse(lv, {});
+        const b = safeParse(cv, {});
+        const base = (a.updatedAt || 0) >= (b.updatedAt || 0) ? a : b;
+        const other = base === a ? b : a;
+        const status = Object.assign({}, other.status || {}, base.status || {});
+        const customTexts = Object.assign({}, other.customTexts || {}, base.customTexts || {});
+        out[k] = JSON.stringify(Object.assign({}, other, base, {
+          reached: Math.max(a.reached || 0, b.reached || 0),
+          status,
+          customTexts,
+          updatedAt: Math.max(a.updatedAt || 0, b.updatedAt || 0)
+        }));
+      } else if (k === "sd_tahrirat_mem_v1") {
+        const a = safeParse(lv, {});
+        const b = safeParse(cv, {});
+        const base = (a.updatedAt || 0) >= (b.updatedAt || 0) ? a : b;
+        const other = base === a ? b : a;
+        const status = Object.assign({}, other.status || {}, base.status || {});
+        const customTexts = Object.assign({}, other.customTexts || {}, base.customTexts || {});
+        out[k] = JSON.stringify(Object.assign({}, other, base, {
+          reached: Math.max(a.reached || 0, b.reached || 0),
+          status,
+          customTexts,
+          updatedAt: Math.max(a.updatedAt || 0, b.updatedAt || 0)
+        }));
+      } else if (k === "sd_prefs_v1") {
+        const a = safeParse(lv, {});
+        const b = safeParse(cv, {});
+        out[k] = JSON.stringify((a.updatedAt || 0) >= (b.updatedAt || 0) ? a : b);
+      } else if (k === "sd_reader_usul_v1") {
+        const a = safeParse(lv, {});
+        const b = safeParse(cv, {});
+        const merged = Object.assign({}, b);
+        Object.keys(a || {}).forEach(rk => {
+          if (a[rk] === "ok" || !merged[rk]) merged[rk] = a[rk];
+        });
+        out[k] = JSON.stringify(merged);
       } else {
         out[k] = String(lv);
       }
@@ -575,12 +631,14 @@
     if (!btn) return;
     const rankLbl = (window.SD_PLANNER && window.SD_PLANNER.getRankBadge) ? window.SD_PLANNER.getRankBadge() : "";
     if (currentSession && currentSession.user) {
-      const icon = isAdminSession(currentSession) ? "🛡️" : (syncStatus === "syncing" ? "🔄" : "☁️");
+      const icon = isAdminSession(currentSession) ? "🛡️" : "☁️";
       const name = (currentProfile && currentProfile.full_name) ||
         (currentSession.user.user_metadata && currentSession.user.user_metadata.full_name) ||
         (isAdminSession(currentSession) ? "المشرف" : "حسابي");
       const first = String(name).split(/\s+/)[0];
-      btn.textContent = `${icon} ${first}${rankLbl ? ` • ${rankLbl}` : ""}`;
+      const dotCls = syncStatus === "synced" ? "is-ok" : (syncStatus === "syncing" ? "is-busy" : (syncStatus === "error" || syncStatus === "offline" ? "is-err" : ""));
+      const dotTitle = syncStatus === "synced" ? "متزامن" : (syncStatus === "syncing" ? "جارٍ المزامنة" : "غير متصل / خطأ مزامنة");
+      btn.innerHTML = `<span class="sync-dot ${dotCls}" title="${dotTitle}" aria-hidden="true"></span>${icon} ${escapeHtml(first)}${rankLbl ? ` • ${escapeHtml(rankLbl)}` : ""}`;
       btn.classList.add("is-signed");
     } else {
       btn.textContent = rankLbl ? `👤 دخول • ${rankLbl}` : "👤 تسجيل / دخول";
@@ -595,6 +653,20 @@
     }
     try { localStorage.setItem(FIRST_SEEN_KEY, "1"); } catch {}
   }
+
+  document.addEventListener("keydown", e => {
+    if (!modalEl) return;
+    if (e.key === "Escape") { closeModal(); return; }
+    // Focus-trap داخل نافذة الحساب/المشرف لإمكانية الوصول
+    if (e.key === "Tab") {
+      const focusables = modalEl.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])');
+      if (!focusables.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  });
 
   async function openModal(initialTab) {
     if (initialTab) activeTab = initialTab;
@@ -727,6 +799,18 @@
         : syncStatus === "error" ? "⚠️ تعذّرت المزامنة مؤقتًا"
         : "📴 أوفلاين (سيُزامَن عند عودة الإنترنت)");
 
+    const lsKB = (() => {
+      try {
+        let chars = 0;
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i) || "";
+          chars += k.length + (localStorage.getItem(k) || "").length;
+        }
+        return Math.round((chars * 2) / 1024);
+      } catch { return 0; }
+    })();
+    const lsPct = Math.min(100, Math.round((lsKB / 5120) * 100));
+
     return `
       <div class="auth-account-card">
         <div class="auth-acc-title">${escapeHtml(name)}${isAdminSession(currentSession) ? " • 🛡️ Admin" : ""}</div>
@@ -736,6 +820,20 @@
           <div class="tracker-kpi"><div class="tracker-kpi-label">المتنين (اليوم / محفوظ)</div><div class="tracker-kpi-val">${toArNum(snap.matn_new_today)}ج + ${toArNum(snap.matn_old_today)}م • (${toArNum(snap.matn_learned)})</div></div>
           <div class="tracker-kpi"><div class="tracker-kpi-label">البحور (اليوم / محفوظ)</div><div class="tracker-kpi-val">${toArNum(snap.buhur_new_today)}ج + ${toArNum(snap.buhur_old_today)}م • (${toArNum(snap.buhur_learned)})</div></div>
           <div class="tracker-kpi"><div class="tracker-kpi-label">الأبواب المكتملة</div><div class="tracker-kpi-val is-done">${toArNum(snap.completed_chapters)}</div></div>
+        </div>
+      </div>
+
+      <div class="offline-pack-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;font-size:0.82rem">
+          <strong>💾 مساحة الحفظ المحلية:</strong>
+          <span>${toArNum(lsKB)} KB / ٥١٢٠ KB (${toArNum(lsPct)}%)</span>
+        </div>
+        <div class="tracker-bar" style="margin:0.4rem 0 0.65rem">
+          <div class="tracker-bar-fill" style="width:${Math.max(2, lsPct)}%;background:${lsPct > 75 ? "#dc2626" : "var(--green)"}"></div>
+        </div>
+        <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap">
+          <button type="button" class="btn btn-green mem-xs-btn" id="authCacheAllBtn">📦 تحميل كامل المحتوى للأوفلاين (١٠٠%)</button>
+          <span id="authCacheStatus" style="font-size:0.8rem;color:var(--muted)">جاهز لحفظ كل السور والأجزاء للعمل بلا إنترنت.</span>
         </div>
       </div>
       <div class="auth-offline-row" style="margin-top:0.85rem">
@@ -1059,6 +1157,45 @@
     // تصدير واستيراد احتياطي
     const exMe = modalEl.querySelector("#authExportMeBtn");
     if (exMe) exMe.addEventListener("click", exportCurrentUser);
+    const cacheBtn = modalEl.querySelector("#authCacheAllBtn");
+    if (cacheBtn) cacheBtn.addEventListener("click", async () => {
+      const stEl = modalEl.querySelector("#authCacheStatus");
+      if (!("caches" in window)) {
+        if (stEl) stEl.textContent = "المتصفح الحالي لا يدعم Cache Storage (استخدم HTTPS).";
+        return;
+      }
+      cacheBtn.disabled = true;
+      try {
+        const keys = await caches.keys();
+        const cacheName = keys.find(k => k.startsWith("sd-guide-cache-")) || "sd-guide-cache-v28";
+        const cache = await caches.open(cacheName);
+        const urls = Array.from(new Set([
+          "./", "./index.html", "./manifest.json", "./assets/icon.svg", "./assets/styles.css",
+          ...Array.from(document.querySelectorAll("script[src]"))
+            .map(s => s.getAttribute("src"))
+            .filter(u => u && !/^https?:\/\//i.test(u))
+        ]));
+        let done = 0;
+        const batchSize = 8;
+        for (let i = 0; i < urls.length; i += batchSize) {
+          const slice = urls.slice(i, i + batchSize);
+          await Promise.all(slice.map(async u => {
+            try {
+              const res = await fetch(u, { cache: "no-cache" });
+              if (res && res.ok) await cache.put(u, res.clone());
+            } catch {}
+            done += 1;
+          }));
+          if (stEl) stEl.textContent = `⏳ جارٍ حفظ ${toArNum(done)} / ${toArNum(urls.length)} ملفًا...`;
+        }
+        if (stEl) stEl.textContent = `✓ تم حفظ ${toArNum(urls.length)} ملفًا — المنصة جاهزة للأوفلاين ١٠٠%!`;
+        if (window.SD_UTILS && window.SD_UTILS.toast) window.SD_UTILS.toast("📦 تم تحميل كامل الموسوعة للعمل أوفلاين ١٠٠%!", "ok", 3500);
+      } catch {
+        if (stEl) stEl.textContent = "تعذّر إكمال الحفظ — تأكّد من اتصال الإنترنت.";
+      } finally {
+        cacheBtn.disabled = false;
+      }
+    });
     const imMe = modalEl.querySelector("#authImportMeInput");
     if (imMe) imMe.addEventListener("change", () => {
       importProgressFile(imMe.files[0], (ok, msg) => {

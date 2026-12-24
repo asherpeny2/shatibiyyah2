@@ -470,7 +470,8 @@
     totalInSession: 0,
     doneInSession: 0,
     flipped: false,
-    leechToast: ""
+    leechToast: "",
+    lastUndo: null
   };
 
   function renderView(container) {
@@ -560,6 +561,7 @@
           <p class="mem-done-sub">راجعت <strong>${toArNum(SESSION.doneInSession)}</strong> بطاقة • حصيلة اليوم: <strong>${toArNum(st.newToday)}</strong> جديدة + <strong>${toArNum(st.oldToday)}</strong> مراجعة.</p>
           <p style="color:var(--muted);margin-top:0">أتممتَ <strong>${toArNum(summary.completedCount)}</strong> ربعًا${summary.current ? ` • الحالي: <strong>${escapeHtml(summary.current.badge)} (${toArNum(summary.current.pct)}%)</strong>` : ""}${summary.next ? ` • التالي: <strong>${escapeHtml(summary.next.badge)}</strong>` : ""}</p>
           <div class="mem-start-actions">
+            ${SESSION.lastUndo ? `<button type="button" class="btn btn-outline fc-undo-btn" id="bhFcUndoBtn">↶ تراجع عن آخر كلمة (Z)</button>` : ""}
             ${dailyPlan.totalNewLeft > 0 ? `<button type="button" class="btn btn-green" id="bhFcSessionMoreNew">+١٠ بطاقات جديدة (زيادة اليوم)</button>` : ""}
             <button type="button" class="btn btn-primary" id="bhFcBackBtn">العودة للمتتبّع والأرباع</button>
           </div>
@@ -573,7 +575,10 @@
         : (card._isNew === false ? `<span class="fc-tag-old">مراجعة قديمة</span>` : "");
       html += `
         <div class="fc-session-bar no-print">
-          <button type="button" class="btn btn-outline mem-sm-btn" id="bhFcBackBtn">→ إنهاء الجلسة</button>
+          <div style="display:flex;gap:0.35rem;align-items:center">
+            <button type="button" class="btn btn-outline mem-sm-btn" id="bhFcBackBtn">→ إنهاء الجلسة</button>
+            ${SESSION.lastUndo ? `<button type="button" class="btn btn-outline mem-sm-btn fc-undo-btn" id="bhFcUndoBtn" title="تراجع عن آخر تقييم (Z)">↶ تراجع</button>` : ""}
+          </div>
           <div class="fc-session-prog">
             <span>${toArNum(SESSION.doneInSession + 1)} / ${toArNum(SESSION.totalInSession)}</span>
             ${kindTag}
@@ -605,8 +610,16 @@
                 </div>
               </div>
               ${card.key ? `<div class="bh-key-note"><strong>مفتاح الفهم من البيت:</strong> ${card.key}</div>` : ""}
+              <div class="fc-note-box">
+                <label for="bhCardNoteIn">📝 ملاحظتي الخاصة (تُحفظ وتتزامن مع السحابة):</label>
+                <div class="fc-note-row">
+                  <input type="text" id="bhCardNoteIn" value="${escapeHtml(window.SD_UTILS && window.SD_UTILS.getCardNote ? window.SD_UTILS.getCardNote(`b:${card.id}`) : "")}" placeholder="اكتب تنبيه الشيخ أو رابط حفظ خاص بهذه الكلمة...">
+                  <button type="button" class="btn btn-outline mem-xs-btn" id="bhSaveNoteBtn">حفظ</button>
+                </div>
+              </div>
             </div>
-            <div class="fc-rating-bar" style="margin-top:1rem">
+            <div class="fc-swipe-hint no-print">على الموبايل: اسحب يمينًا = <strong>جيد ✓</strong> • يسارًا = <strong>إعادة ↺</strong></div>
+            <div class="fc-rating-bar" style="margin-top:0.65rem">
               <button type="button" class="rate-btn r-again" data-bh-rate="1"><strong>إعادة</strong><small>1 • ${nextLabel(card.id, 1)}</small></button>
               <button type="button" class="rate-btn r-hard" data-bh-rate="2"><strong>صعب</strong><small>2 • ${nextLabel(card.id, 2)}</small></button>
               <button type="button" class="rate-btn r-good" data-bh-rate="3"><strong>جيد</strong><small>3 • ${nextLabel(card.id, 3)}</small></button>
@@ -626,9 +639,34 @@
     updateDueBadge();
   }
 
+  function undoLastRating() {
+    const u = SESSION.lastUndo;
+    if (!u || !SESSION.inSession) return;
+    const srs = loadSRS();
+    if (u.hadPrevSRS) srs[u.card.id] = u.prevSRS;
+    else delete srs[u.card.id];
+    saveSRS(srs);
+    saveStats(u.prevStats);
+    if (u.reinsertedPos !== null && u.reinsertedPos >= 0 && u.reinsertedPos < SESSION.queue.length && SESSION.queue[u.reinsertedPos] === u.card) {
+      SESSION.queue.splice(u.reinsertedPos, 1);
+    }
+    SESSION.queue.unshift(u.card);
+    SESSION.doneInSession = u.doneBefore;
+    SESSION.flipped = true;
+    SESSION.leechToast = "";
+    SESSION.lastUndo = null;
+    if (window.SD_UTILS && window.SD_UTILS.toast) window.SD_UTILS.toast("↶ تم التراجع عن آخر تقييم.", "ok", 2000);
+    renderView();
+  }
+
   function rateCurrent(rating) {
     if (!SESSION.inSession || !SESSION.queue.length) return;
     const card = SESSION.queue.shift();
+    const srsBefore = loadSRS();
+    const hadPrevSRS = Object.prototype.hasOwnProperty.call(srsBefore, card.id);
+    const prevSRS = hadPrevSRS ? Object.assign({}, srsBefore[card.id]) : null;
+    const prevStats = Object.assign({}, loadStats());
+    const doneBefore = SESSION.doneInSession;
     const updated = applyRating(card.id, rating);
     SESSION.leechToast = "";
     if (rating === 1 && (updated.lapses || 0) >= LEECH_THRESHOLD) {
@@ -640,11 +678,14 @@
       }
       SESSION.leechToast = `⚠️ رُصدت كلمة صعبة (${toArNum(updated.lapses)} أخطاء) وأُضيفت تلقائيًّا إلى مهامك للتثبيت!`;
     }
+    let reinsertedPos = null;
     if (rating === 1) {
-      SESSION.queue.splice(Math.min(3, SESSION.queue.length), 0, card);
+      reinsertedPos = Math.min(3, SESSION.queue.length);
+      SESSION.queue.splice(reinsertedPos, 0, card);
     } else {
       SESSION.doneInSession += 1;
     }
+    SESSION.lastUndo = { card, hadPrevSRS, prevSRS, prevStats, doneBefore, reinsertedPos };
     SESSION.flipped = false;
     renderView();
   }
@@ -707,6 +748,7 @@
       SESSION.doneInSession = 0;
       SESSION.flipped = false;
       SESSION.leechToast = "";
+      SESSION.lastUndo = null;
       SESSION.inSession = true;
       renderView();
     };
@@ -723,6 +765,7 @@
       SESSION.doneInSession = 0;
       SESSION.flipped = false;
       SESSION.leechToast = "";
+      SESSION.lastUndo = null;
       SESSION.inSession = true;
       renderView();
     });
@@ -749,7 +792,9 @@
     });
 
     const bb = c.querySelector("#bhFcBackBtn");
-    if (bb) bb.addEventListener("click", () => { SESSION.inSession = false; SESSION.leechToast = ""; renderView(); });
+    if (bb) bb.addEventListener("click", () => { SESSION.inSession = false; SESSION.leechToast = ""; SESSION.lastUndo = null; renderView(); });
+    const ub = c.querySelector("#bhFcUndoBtn");
+    if (ub) ub.addEventListener("click", undoLastRating);
 
     const fb = c.querySelector("#bhFcFlipBtn");
     if (fb) fb.addEventListener("click", () => { SESSION.flipped = true; renderView(); });
@@ -757,6 +802,37 @@
     c.querySelectorAll("[data-bh-rate]").forEach(b => {
       b.addEventListener("click", () => rateCurrent(parseInt(b.dataset.bhRate, 10)));
     });
+    const noteSaveBtn = c.querySelector("#bhSaveNoteBtn");
+    const noteInput = c.querySelector("#bhCardNoteIn");
+    if (noteSaveBtn && noteInput && SESSION.queue.length) {
+      const cid = SESSION.queue[0].id;
+      const saveNote = () => {
+        if (window.SD_UTILS && window.SD_UTILS.setCardNote) {
+          window.SD_UTILS.setCardNote(`b:${cid}`, noteInput.value);
+          if (window.SD_UTILS.toast) window.SD_UTILS.toast("📝 تم حفظ ملاحظتك على الكلمة!", "ok", 1800);
+        }
+      };
+      noteSaveBtn.addEventListener("click", saveNote);
+      noteInput.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); saveNote(); } });
+    }
+    // إيماءات السحب على الموبايل لبطاقة البحور (يمين = جيد | يسار = إعادة)
+    const stageEl = c.querySelector(".mem-stage-card");
+    if (stageEl && SESSION.inSession && SESSION.flipped) {
+      let swX = 0, swY = 0, swActive = false;
+      stageEl.addEventListener("touchstart", e => {
+        if (!e.touches || !e.touches[0]) return;
+        if (e.target && e.target.closest && e.target.closest(".fc-note-box, button, input")) return;
+        swX = e.touches[0].clientX; swY = e.touches[0].clientY; swActive = true;
+      }, { passive: true });
+      stageEl.addEventListener("touchend", e => {
+        if (!swActive || !e.changedTouches || !e.changedTouches[0]) return;
+        swActive = false;
+        const dx = e.changedTouches[0].clientX - swX;
+        const dy = e.changedTouches[0].clientY - swY;
+        if (Math.abs(dx) < 80 || Math.abs(dy) > Math.abs(dx)) return;
+        rateCurrent(dx > 0 ? 3 : 1);
+      }, { passive: true });
+    }
   }
 
   function updateDueBadge() {
@@ -775,6 +851,9 @@
       renderView();
     } else if (SESSION.flipped && ["1", "2", "3", "4"].includes(e.key)) {
       rateCurrent(parseInt(e.key, 10));
+    } else if ((e.key === "z" || e.key === "Z" || e.key === "ئ") && SESSION.lastUndo) {
+      e.preventDefault();
+      undoLastRating();
     }
   });
 

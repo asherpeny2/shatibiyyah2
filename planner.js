@@ -56,6 +56,8 @@
       habits: [
         { id: "h_shat", title: "حفظ الشاطبية (ورد يومي)", autoType: "mem_shat", mode: "forever", startDate: t, endDate: "", doneDate: "", history: [] },
         { id: "h_durrah", title: "حفظ الدرة (ورد يومي)", autoType: "mem_durrah", mode: "forever", startDate: t, endDate: "", doneDate: "", history: [] },
+        { id: "h_faraid", title: "حفظ الفرائد الحسان (٥ أبيات يوميًّا)", autoType: "mem_faraid", mode: "forever", startDate: t, endDate: "", doneDate: "", history: [] },
+        { id: "h_usul_reader", title: "أصول قارئ يوميًّا (قارئ جديد + مراجعة)", autoType: "usul_reader", mode: "forever", startDate: t, endDate: "", doneDate: "", history: [] },
         { id: "h_meaning", title: "فهم معاني المتنين (٢٥ بطاقة يوميًّا)", autoType: "fc_matn", mode: "forever", startDate: t, endDate: "", doneDate: "", history: [] },
         { id: "h_buhur", title: "البحور الزاخرة (٢٥ بطاقة يوميًّا)", autoType: "fc_buhur", mode: "forever", startDate: t, endDate: "", doneDate: "", history: [] }
       ],
@@ -118,6 +120,13 @@
       d = def;
     }
     const t = todayStr();
+    // ترقية تلقائية للمستخدمين القدامى: إضافة عادتَي (أصول قارئ يوميًا) و(الفرائد الحسان ٥ أبيات يوميًا) إن لم توجد
+    if (!d.habits.some(h => h.id === "h_faraid" || h.autoType === "mem_faraid")) {
+      d.habits.push({ id: "h_faraid", title: "حفظ الفرائد الحسان (٥ أبيات يوميًّا)", autoType: "mem_faraid", mode: "forever", startDate: t, endDate: "", doneDate: "", history: [] });
+    }
+    if (!d.habits.some(h => h.id === "h_usul_reader" || h.autoType === "usul_reader")) {
+      d.habits.push({ id: "h_usul_reader", title: "أصول قارئ يوميًّا (قارئ جديد + مراجعة)", autoType: "usul_reader", mode: "forever", startDate: t, endDate: "", doneDate: "", history: [] });
+    }
     if (d.pomodoro.date !== t) {
       d.pomodoro.date = t;
       d.pomodoro.sessionsToday = 0;
@@ -159,15 +168,23 @@
       }
     } catch {}
 
+    let faraidReached = 0;
+    try {
+      const fr = JSON.parse(localStorage.getItem("sd_faraid_mem_v1") || "{}");
+      faraidReached = fr.reached || 0;
+    } catch {}
+
     return {
       shatReached,
       durrahReached,
+      faraidReached,
       matnLearned,
       buhurLearned,
       buhurDone,
       buhurTotal,
       shatGraduated: shatReached >= 1173,
       durrahGraduated: durrahReached >= 241,
+      faraidGraduated: faraidReached >= 130,
       buhurGraduated: buhurTotal > 0 && buhurDone >= buhurTotal
     };
   }
@@ -324,6 +341,16 @@
         if (grad.shatGraduated) return "🎓 خطة مراجعة";
       } else if (autoType === "mem_durrah") {
         if (grad.durrahGraduated) return "🎓 خطة مراجعة";
+      } else if (autoType === "mem_faraid") {
+        if (grad.faraidGraduated) return "🎓 خطة مراجعة";
+        const fr = JSON.parse(localStorage.getItem("sd_faraid_mem_v1") || "{}");
+        return `${toArNum(fr.reached || 0)}/١٣٠ بيتًا`;
+      } else if (autoType === "usul_reader") {
+        const names = ["نافع", "ابن كثير", "أبو عمرو", "ابن عامر", "عاصم", "حمزة", "الكسائي", "أبو جعفر", "يعقوب", "خلف العاشر"];
+        const dayIdx = Math.floor(Date.now() / 86400000) % names.length;
+        const ur = JSON.parse(localStorage.getItem("sd_reader_usul_v1") || "{}");
+        const okCnt = Object.values(ur).filter(v => v === "ok").length;
+        return `قارئ اليوم: ${names[dayIdx]} • متقَن: ${toArNum(okCnt)}/١٩٠`;
       }
     } catch {}
     return "";
@@ -538,12 +565,13 @@
       </section>
 
       <!-- تنبيه التحوّل التلقائي لخطة المراجعة عند الختم -->
-      ${(grad.shatGraduated || grad.durrahGraduated || grad.buhurGraduated) ? `
+      ${(grad.shatGraduated || grad.durrahGraduated || grad.faraidGraduated || grad.buhurGraduated) ? `
         <section class="section-card pl-grad-banner">
           <h2 style="border:none;padding:0;margin:0 0 0.35rem;color:var(--green)">🎓 مبارك الختم! تحوّلت الخطط المكتملة تلقائيًّا إلى خطة مراجعة مستمرة</h2>
           <p style="margin:0;color:var(--navy)">
             ${grad.shatGraduated ? `✓ <strong>الشاطبية (١١٧٣/١١٧٣)</strong> ← الآن في وضع <strong>المراجعة الدورية!</strong><br>` : ""}
             ${grad.durrahGraduated ? `✓ <strong>الدرة (٢٤١/٢٤١)</strong> ← الآن في وضع <strong>المراجعة الدورية!</strong><br>` : ""}
+            ${grad.faraidGraduated ? `✓ <strong>الفرائد الحسان (١٣٠/١٣٠)</strong> ← الآن في وضع <strong>المراجعة الدورية!</strong><br>` : ""}
             ${grad.buhurGraduated ? `✓ <strong>البحور الزاخرة (${toArNum(grad.buhurDone)}/${toArNum(grad.buhurTotal)})</strong> ← الآن في وضع <strong>المراجعة الدورية!</strong>` : ""}
           </p>
         </section>
@@ -621,9 +649,11 @@
               ? "مراجعة الشاطبية (تحوّلت تلقائيًّا بعد الختم!)"
               : (h.autoType === "mem_durrah" && grad.durrahGraduated)
                 ? "مراجعة الدرة (تحوّلت تلقائيًّا بعد الختم!)"
-                : (h.autoType === "fc_buhur" && grad.buhurGraduated)
-                  ? "مراجعة البحور الزاخرة (تحوّلت تلقائيًّا بعد الختم!)"
-                  : h.title;
+                : (h.autoType === "mem_faraid" && grad.faraidGraduated)
+                  ? "مراجعة الفرائد الحسان (تحوّلت تلقائيًّا بعد الختم!)"
+                  : (h.autoType === "fc_buhur" && grad.buhurGraduated)
+                    ? "مراجعة البحور الزاخرة (تحوّلت تلقائيًّا بعد الختم!)"
+                    : h.title;
             const modeLbl = h.mode === "today" ? `اليوم فقط (${h.startDate})` : h.mode === "range" ? `فترة: ${h.startDate} ← ${h.endDate || "مفتوح"}` : "دائمًا";
             const isEditing = UI.editingHabitId === h.id;
             return `
