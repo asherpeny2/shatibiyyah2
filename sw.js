@@ -1,15 +1,22 @@
 /* Service Worker — يحفظ الموقع محليًّا على الآيباد والآيفون والأندرويد للعمل أوفلاين */
-const CACHE_NAME = "sd-guide-cache-v18";
+const CACHE_NAME = "sd-guide-cache-v28";
 const CORE_FILES = [
   "./",
   "./index.html",
   "./manifest.json",
+  "./assets/icon.svg",
+  "./assets/utils.js",
+  "./assets/prefs.js",
   "./assets/styles.css",
   "./assets/supabase_config.js",
   "./assets/auth.js",
   "./assets/halaqah.js",
   "./assets/analytics.js",
   "./assets/explorer.js",
+  "./assets/usul_readers.js",
+  "./assets/faraid.js",
+  "./assets/tahrirat.js",
+  "./assets/palette.js",
   "./assets/app.js",
   "./assets/planner.js",
   "./assets/flashcards.js",
@@ -24,7 +31,12 @@ self.addEventListener("install", event => {
       Promise.all(CORE_FILES.map(url => cache.add(url).catch(() => {})))
     )
   );
-  self.skipWaiting();
+});
+
+self.addEventListener("message", event => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("activate", event => {
