@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#13293d"/>
+      <stop offset="100%" stop-color="#1b5e4b"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f3d286"/>
+      <stop offset="100%" stop-color="#c69139"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#bg)"/>
+  <rect x="34" y="34" width="444" height="444" rx="82" fill="none" stroke="url(#gold)" stroke-width="6" stroke-opacity="0.72"/>
+  <path d="M132 186c42-18 86-16 124 8 38-24 82-26 124-8v154c-42-16-86-14-124 10-38-24-82-26-124-10z" fill="#fffdf8" fill-opacity="0.96"/>
+  <path d="M256 194v156" stroke="#c69139" stroke-width="5" stroke-linecap="round"/>
+  <path d="M160 226c28-8 56-6 78 6M160 258c28-8 56-6 78 6M160 290c28-8 56-6 78 6M352 226c-28-8-56-6-78 6M352 258c-28-8-56-6-78 6M352 290c-28-8-56-6-78 6" fill="none" stroke="#13293d" stroke-opacity="0.28" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="256" cy="126" r="28" fill="url(#gold)"/>
+  <circle cx="268" cy="118" r="24" fill="#153545"/>
+  <text x="256" y="424" text-anchor="middle" font-family="Arial, Tahoma, sans-serif" font-weight="700" font-size="44" fill="#f3d286">الشاطبية والدرة</text>
+</svg>

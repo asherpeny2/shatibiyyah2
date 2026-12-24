@@ -82,6 +82,9 @@
     document.querySelectorAll(".quick-btn").forEach(btn => {
       btn.classList.toggle("active", STATE.view === btn.dataset.view);
     });
+    document.querySelectorAll(".mbn-btn").forEach(btn => {
+      btn.classList.toggle("active", STATE.view === btn.dataset.mbnView);
+    });
     if (window.SD_FLASH && window.SD_FLASH.updateDueBadge) {
       window.SD_FLASH.updateDueBadge();
     }
@@ -93,6 +96,9 @@
     }
     if (window.SD_PLANNER && window.SD_PLANNER.updateBadge) {
       window.SD_PLANNER.updateBadge();
+    }
+    if (window.SD_PREFS && window.SD_PREFS.applyChrome) {
+      window.SD_PREFS.applyChrome();
     }
 
     const groups = [
@@ -145,8 +151,127 @@
     const matnSum = window.SD_FLASH && window.SD_FLASH.getProgressSummary ? window.SD_FLASH.getProgressSummary() : null;
     const bhSum = window.SD_BUHUR_FLASH && window.SD_BUHUR_FLASH.getProgressSummary ? window.SD_BUHUR_FLASH.getProgressSummary() : null;
 
+    // بيانات «رحلة اليوم الموحّدة» + الكلمات الصعبة + توقّع ٧ أيام
+    const nowDt = new Date();
+    const tStr = `${nowDt.getFullYear()}-${String(nowDt.getMonth() + 1).padStart(2, "0")}-${String(nowDt.getDate()).padStart(2, "0")}`;
+    let pomSessionsToday = 0;
+    let memRepsToday = 0;
+    let memRevToday = 0;
+    let faraidRepsToday = 0;
+    let faraidHabitDone = false;
+    let usulHabitDone = false;
+    try {
+      const pl = JSON.parse(localStorage.getItem("sd_planner_v1") || "{}");
+      if (pl.pomodoro && pl.pomodoro.date === tStr) pomSessionsToday = pl.pomodoro.sessionsToday || 0;
+      (pl.habits || []).forEach(h => {
+        if ((h.id === "h_faraid" || h.autoType === "mem_faraid") && h.doneDate === tStr) faraidHabitDone = true;
+        if ((h.id === "h_usul_reader" || h.autoType === "usul_reader") && h.doneDate === tStr) usulHabitDone = true;
+      });
+    } catch {}
+    try {
+      const ms = JSON.parse(localStorage.getItem("sd_mem_state_v1") || "{}");
+      if (ms.stats && ms.stats.todayDate === tStr) {
+        memRepsToday = ms.stats.repsToday || 0;
+        memRevToday = ms.stats.reviewsToday || 0;
+      }
+    } catch {}
+    try {
+      const fr = JSON.parse(localStorage.getItem("sd_faraid_mem_v1") || "{}");
+      if (fr.stats && fr.stats.todayDate === tStr) faraidRepsToday = fr.stats.repsToday || 0;
+    } catch {}
+    const readerNames = ["نافع", "ابن كثير", "أبو عمرو", "ابن عامر", "عاصم", "حمزة", "الكسائي", "أبو جعفر", "يعقوب", "خلف العاشر"];
+    const todayReaderName = readerNames[Math.floor(Date.now() / 86400000) % readerNames.length];
+    const matnDoneToday = matnSum ? (matnSum.today.totalDone || 0) : 0;
+    const bhDoneToday = bhSum ? (bhSum.today.totalDone || 0) : 0;
+    const showView = id => !window.SD_PREFS || window.SD_PREFS.isViewOn(id);
+    const showHome = id => !window.SD_PREFS || window.SD_PREFS.isHomeOn(id);
+    const prefCur = window.SD_PREFS ? window.SD_PREFS.loadPrefs() : { preset: "all" };
+    const prefHidden = window.SD_PREFS ? window.SD_PREFS.getHiddenCount() : 0;
+
+    const guidedStepsAll = [
+      { key: "pom", view: "planner", icon: "⏱️", title: "جلسة تركيز (Pomodoro)", meta: pomSessionsToday ? `${toArNum(pomSessionsToday)} جلسة اليوم` : "ابدأ ٣٠ د تركيز", done: pomSessionsToday > 0 },
+      { key: "mem", view: "memorize", icon: "📿", title: "حفظ المتن اليومي", meta: memRepsToday ? `${toArNum(memRepsToday)} تكرار اليوم` : "التكرار التراكمي", done: memRepsToday > 0 },
+      { key: "rev", view: "memorize", icon: "🔁", title: "ورد المراجعة اليومي", meta: memRevToday ? `${toArNum(memRevToday)} مراجعة اليوم` : "تثبيت ما حُفظ", done: memRevToday > 0 },
+      { key: "faraid", view: "faraid", icon: "📜", title: "الفرائد الحسان (٥ أبيات)", meta: faraidRepsToday ? `${toArNum(faraidRepsToday)} تكرار اليوم` : "عدّ الآي • ٥ أبيات", done: faraidRepsToday > 0 || faraidHabitDone },
+      { key: "usul", view: "usul-readers", icon: "👤", title: `أصول قارئ: ${todayReaderName}`, meta: "جديد + مراجعة بالشاهد", done: usulHabitDone },
+      { key: "matn", view: "flashcards", icon: "⚡", title: "فلاش كاردز المتنين", meta: `${toArNum(matnDoneToday)} / ٢٥ بطاقة`, done: matnDoneToday >= 25 },
+      { key: "buhur", view: "buhur-flash", icon: "🌊", title: "فلاش كاردز البحور", meta: `${toArNum(bhDoneToday)} / ٢٥ بطاقة`, done: bhDoneToday >= 25 }
+    ];
+    const guidedSteps = guidedStepsAll.filter(st => showView(st.view));
+    const guidedDoneCount = guidedSteps.filter(s => s.done).length;
+    const guidedPct = Math.round((guidedDoneCount / guidedSteps.length) * 100);
+    const nextStep = guidedSteps.find(s => !s.done) || null;
+    const matnLeeches = (window.SD_FLASH && window.SD_FLASH.getLeeches) ? window.SD_FLASH.getLeeches().length : 0;
+    const bhLeeches = (window.SD_BUHUR_FLASH && window.SD_BUHUR_FLASH.getLeeches) ? window.SD_BUHUR_FLASH.getLeeches().length : 0;
+    let combinedForecastHtml = "";
+    if (window.SD_FLASH && window.SD_FLASH.getForecast && window.SD_FLASH.renderForecastHTML) {
+      const fM = window.SD_FLASH.getForecast(7);
+      const fB = (window.SD_BUHUR_FLASH && window.SD_BUHUR_FLASH.getForecast) ? window.SD_BUHUR_FLASH.getForecast(7) : null;
+      const mergedDays = fM.days.map((d, i) => {
+        const bCount = fB && fB.days[i] ? fB.days[i].count : 0;
+        const bOver = fB && fB.days[i] ? fB.days[i].overdue : 0;
+        return { date: d.date, label: d.label, count: d.count + bCount, overdue: d.overdue + bOver };
+      });
+      const maxC = Math.max(1, ...mergedDays.map(x => x.count));
+      const totalC = mergedDays.reduce((s, x) => s + x.count, 0);
+      if (totalC > 0) {
+        combinedForecastHtml = window.SD_FLASH.renderForecastHTML({ days: mergedDays, maxCount: maxC, total: totalC }, "📅 توقّع مراجعاتك المجمّعة (المتنين + البحور) خلال ٧ أيام");
+      }
+    }
+
+    const authUser = (window.SD_AUTH && window.SD_AUTH.getCurrentUser) ? window.SD_AUTH.getCurrentUser() : { mode: "guest" };
+    const totalLearnedAll = (matnSum ? matnSum.totalDone : 0) + (bhSum ? bhSum.totalDone : 0);
+    let showBackupRemind = false;
+    if (authUser.mode === "guest" && totalLearnedAll >= 10) {
+      try {
+        const last = parseInt(localStorage.getItem("sd_backup_remind_ts") || "0", 10) || 0;
+        if (Date.now() - last > 7 * 24 * 60 * 60 * 1000) showBackupRemind = true;
+      } catch {}
+    }
+
+    let showOnboard = false;
+    try { showOnboard = localStorage.getItem("sd_onboard_done_v1") !== "1"; } catch {}
+
     const main = document.getElementById("mainContent");
     main.innerHTML = `
+      ${showOnboard ? `
+        <section class="onboard-card no-print" id="sdOnboardCard">
+          <div class="onboard-head">
+            <div>
+              <h2>👋 أهلًا بك! اختر مستواك الآن لنوجّهك لأفضل بداية (١٠ ثوانٍ)</h2>
+              <p>يختفي هذا المربّع بعد اختيارك، وتستطيع التنقّل بين كل الأقسام في أي وقت.</p>
+            </div>
+            <button type="button" class="icon-btn" id="sdOnboardSkipBtn" aria-label="تخطّي">✕</button>
+          </div>
+          <div class="onboard-grid">
+            <button type="button" class="onboard-opt" data-onb="beginner">
+              <span class="onb-ico">🌱</span>
+              <strong>مبتدئ — أبدأ من الصفر</strong>
+              <small>افتح المدخل والرموز + ٢٥ بطاقة يوميًّا</small>
+            </button>
+            <button type="button" class="onboard-opt" data-onb="memorizing">
+              <span class="onb-ico">📖</span>
+              <strong>أحفظ حاليًا</strong>
+              <small>حدّد آخر بيت وصلت إليه وابدأ ورد اليوم</small>
+            </button>
+            <button type="button" class="onboard-opt" data-onb="reviewing">
+              <span class="onb-ico">🏆</span>
+              <strong>أراجع للختم / الامتحان</strong>
+              <small>افتح مختصر ليلة الامتحان والاختبار التشخيصي</small>
+            </button>
+          </div>
+        </section>
+      ` : ""}
+      ${showBackupRemind ? `
+        <div class="backup-remind-bar" id="sdBackupRemindBar">
+          <span>💡 أنت تذاكر أوفلاين كزائر ولديك <strong>${toArNum(totalLearnedAll)}</strong> بطاقة محفوظة — صدّر نسخة احتياطية أو سجّل حسابًا مجانيًّا لتأمين تقدّمك!</span>
+          <div style="display:flex;gap:0.4rem;flex-wrap:wrap">
+            <button type="button" class="btn btn-green mem-xs-btn" id="sdBrExportBtn">⬇️ تصدير JSON</button>
+            <button type="button" class="btn btn-primary mem-xs-btn" id="sdBrLoginBtn">☁️ تسجيل</button>
+            <button type="button" class="btn btn-outline mem-xs-btn" id="sdBrLaterBtn">لاحقًا</button>
+          </div>
+        </div>
+      ` : ""}
       <section class="hero">
         <div class="hero-kicker">جامعة الأزهر • كلية القرآن الكريم للقراءات وعلومها</div>
         <div class="hero-tag">القراءات المتواترة نظريًّا • الشرح الشامل المبسّط والتدريبات</div>
@@ -160,15 +285,29 @@
           و<strong>«البحور الزاخرة والبدور الزاهرة»</strong> للشيخ عبد الفتاح القاضي.
         </div>
         <div class="hero-actions">
-          <button class="btn btn-primary" data-open="ch01">ابدأ من المدخل ←</button>
-          <button class="btn btn-green" data-view-jump="memorize">📿 حفظ ومراجعة المتن</button>
-          <button class="btn btn-outline" data-view-jump="flashcards">⚡ فلاش كاردز المتنين (${toArNum(dueCards)})</button>
-          <button class="btn btn-outline" data-view-jump="buhur-flash">🌊 فلاش كاردز البحور (${toArNum(bhDue)})</button>
-          <button class="btn btn-outline" data-view-jump="buhur">📖 البحور الزاخرة (ربع بربع)</button>
-          <button class="btn btn-outline" data-view-jump="planner" style="background:#fff8ed;border-color:#e6d7be;color:#7c5624">🎯 خطتي اليومية وبومودورو</button>
+          ${showView("memorize") ? `<button class="btn btn-green" data-view-jump="memorize">📿 حفظ ومراجعة المتن</button>` : ""}
+          ${showView("flashcards") ? `<button class="btn btn-outline" data-view-jump="flashcards">⚡ فلاش كاردز المتنين (${toArNum(dueCards)})</button>` : ""}
+          ${showView("buhur-flash") ? `<button class="btn btn-outline" data-view-jump="buhur-flash">🌊 فلاش كاردز البحور (${toArNum(bhDue)})</button>` : ""}
+          ${showView("buhur") ? `<button class="btn btn-outline" data-view-jump="buhur">📖 البحور الزاخرة (ربع بربع)</button>` : ""}
+          ${showView("planner") ? `<button class="btn btn-outline" data-view-jump="planner" style="background:#fff8ed;border-color:#e6d7be;color:#7c5624">🎯 خطتي اليومية وبومودورو</button>` : ""}
+          ${showView("halaqah") ? `<button class="btn btn-outline" data-view-jump="halaqah" style="background:#f0f6fb;border-color:#c6d9ea;color:#13293d">🏫 الحلقات والعَرض</button>` : ""}
+          ${showView("analytics") ? `<button class="btn btn-outline" data-view-jump="analytics" style="background:#faf5ff;border-color:#ddd0ee;color:#52317a">🎓 الاختبار والشهادة</button>` : ""}
+          ${showView("explorer") ? `<button class="btn btn-outline" data-view-jump="explorer" style="background:#f2faf7;border-color:#b8decb;color:#1b5e46">🔍 باحث القراء والملخّص</button>` : ""}
+          ${showView("usul-readers") ? `<button class="btn btn-outline" data-view-jump="usul-readers" style="background:#fff8ed;border-color:#e6cfa4;color:#7c5624">👤 أصول كل قارئ</button>` : ""}
+          ${showView("faraid") ? `<button class="btn btn-outline" data-view-jump="faraid" style="background:#fef6f1;border-color:#ecc8b6;color:#9a3412">📜 الفرائد الحسان (عدّ الآي)</button>` : ""}
+          ${showView("tahrirat") ? `<button class="btn btn-outline" data-view-jump="tahrirat" style="background:#f4f7fb;border-color:#bfd0e3;color:#1e3a5f">⚖️ إتحاف البرية</button>` : ""}
+          ${prefHidden === 0 ? `<button class="btn btn-primary" data-open="ch01">ابدأ من المدخل ←</button>` : ""}
+        </div>
+        <div class="prefs-home-bar">
+          <span>${prefHidden > 0 ? `عرض مخصّص ومبسّط (مخفي ${toArNum(prefHidden)} قسمًا)` : "أغلب الاستخدام من التليفون؟ بسّط شاشتك واختر اللي محتاجه فقط:"}</span>
+          <div style="display:flex;gap:0.4rem;flex-wrap:wrap">
+            ${prefCur.preset !== "simple" ? `<button type="button" class="btn btn-green mem-xs-btn" id="homeQuickSimpleBtn">📱 بسيط للموبايل</button>` : ""}
+            <button type="button" class="btn btn-outline mem-xs-btn" id="homeOpenPrefsBtn">⚙️ خصّص شاشتي</button>
+          </div>
         </div>
       </section>
 
+      ${showHome("stats") ? `
       <div class="legend-strip">
         <span class="legend-pill"><i class="dot dot-green"></i> التعريفات باللون الأخضر</span>
         <span class="legend-pill"><i class="dot dot-copper"></i> الفروق والقيود والتنبيهات بالنحاسي</span>
@@ -182,10 +321,45 @@
         <div class="stat-card"><div class="stat-num">${toArNum(totalBasic)}</div><div class="stat-label">سؤال تدريبي أساسي بإجابة نموذجية</div></div>
         <div class="stat-card"><div class="stat-num">${toArNum(totalEssay)}</div><div class="stat-label">تطبيق قرآني وسؤال مقالي وتحرير</div></div>
       </div>
+      ` : ""}
 
-      ${(matnSum || bhSum) ? `
+      ${showHome("guided") && guidedSteps.length ? `
+      <section class="guided-flow-card">
+        <div class="guided-flow-head">
+          <div>
+            <h2 class="guided-flow-title">🧭 رحلة اليوم الموحّدة (Guided Today's Flow)</h2>
+            <p class="guided-flow-sub">${nextStep ? `الخطوة التالية المقترحة: <strong>${nextStep.icon} ${nextStep.title}</strong>` : "ما شاء الله! أتممتَ جميع خطوات ورد اليوم 🎉"}</p>
+          </div>
+          <span class="tracker-today-pill">${toArNum(guidedDoneCount)} / ${toArNum(guidedSteps.length)} (${toArNum(guidedPct)}%)</span>
+        </div>
+        <div class="tracker-bar" style="margin:0.55rem 0 0.9rem">
+          <div class="tracker-bar-fill" style="width:${guidedPct}%;background:linear-gradient(90deg,var(--green),#2a8a6c)"></div>
+        </div>
+        <div class="guided-steps">
+          ${guidedSteps.map((st, idx) => `
+            <button type="button" class="guided-step ${st.done ? "is-done" : ""} ${nextStep && nextStep.key === st.key ? "is-next" : ""}" data-view-jump="${st.view}">
+              <span class="guided-step-num">${st.done ? "✓" : toArNum(idx + 1)}</span>
+              <span class="guided-step-body">
+                <strong>${st.icon} ${st.title}</strong>
+                <small>${st.meta}</small>
+              </span>
+            </button>
+          `).join("")}
+        </div>
+        ${(matnLeeches > 0 || bhLeeches > 0) ? `
+          <div class="leech-alert-row">
+            <span class="leech-alert-label">⚠️ بطاقات صعبة متكررة الخطأ (أُضيفت تلقائيًّا لمهامك):</span>
+            ${matnLeeches > 0 && showView("flashcards") ? `<button type="button" class="leech-pill" data-view-jump="flashcards">المتنين: ${toArNum(matnLeeches)} بطاقة</button>` : ""}
+            ${bhLeeches > 0 && showView("buhur-flash") ? `<button type="button" class="leech-pill" data-view-jump="buhur-flash">البحور: ${toArNum(bhLeeches)} كلمة</button>` : ""}
+          </div>
+        ` : ""}
+        ${showHome("forecast") ? combinedForecastHtml : ""}
+      </section>
+      ` : ""}
+
+      ${showHome("trackers") && ((matnSum && showView("flashcards")) || (bhSum && showView("buhur-flash"))) ? `
         <div class="tracker-home-grid">
-          ${matnSum ? `
+          ${matnSum && showView("flashcards") ? `
             <div class="tracker-card" style="margin-bottom:0">
               <div class="tracker-head">
                 <h3 class="tracker-title">⚡ متتبّع المتنين (٢٥/يوم)</h3>
@@ -204,7 +378,7 @@
               </div>
             </div>
           ` : ""}
-          ${bhSum ? `
+          ${bhSum && showView("buhur-flash") ? `
             <div class="tracker-card is-buhur" style="margin-bottom:0">
               <div class="tracker-head">
                 <h3 class="tracker-title">🌊 متتبّع البحور (٢٥/يوم)</h3>
@@ -226,6 +400,7 @@
         </div>
       ` : ""}
 
+      ${showHome("toc") ? `
       <section class="section-card">
         <h2>فهرس أبواب الأصول الكاملة — ٢١ بابًا مكتملًا</h2>
         <p>كل باب يحتوي على <strong>٣ تبويبات</strong>: <span class="t-def">الشرح والخرائط والجداول</span>، ثم <strong>التدريبات الأساسية</strong>، ثم <strong>البنك المكثّف والفلاش كاردز</strong> (بطاقات يومية SM-2 + اختيار من متعدد بتصحيح فوري + تطبيقات وتحريرات).</p>
@@ -239,7 +414,9 @@
           `).join("")}
         </div>
       </section>
+      ` : ""}
 
+      ${showHome("completeBanner") ? `
       <section class="section-card">
         <h2>الحمد لله: اكتمال الموسوعة الشاملة — ١٠٠% (الأصول + الفرش + البحور + التكبير والمخارج!)</h2>
         <p>أتممنا بحمد الله وتوفيقه جميع <strong>أبواب الأصول (٢١ بابًا)</strong>، و<strong>جميع سور القرآن الكريم (١١٤/١١٤ سورة: الفاتحة ← الناس — ٣٠/٣٠ جزءًا كاملًا!)</strong> في <strong>فرش الحروف (الأبواب ٢٢–١٥٤)</strong>، و<strong>باب التكبير ومخارج الحروف وصفاتها (الباب ١٥٥)</strong>، و<strong>«البحور الزاخرة» (٢٧٩ ربعًا ومقطعًا كاملة مع المدغم والممال!)</strong> بضابط كارت مستقل لكل كلمة خلافية ودليل الأصل + دليل المخالفة.</p>
@@ -253,6 +430,7 @@
           `).join("")}
         </div>
       </section>
+      ` : ""}
     `;
 
     main.querySelectorAll("[data-open]").forEach(el => {
@@ -261,6 +439,35 @@
     main.querySelectorAll("[data-view-jump]").forEach(el => {
       el.addEventListener("click", () => openView(el.dataset.viewJump));
     });
+    const hpBtn = main.querySelector("#homeOpenPrefsBtn");
+    if (hpBtn) hpBtn.addEventListener("click", () => { if (window.SD_PREFS) window.SD_PREFS.openModal(); });
+    const hsBtn = main.querySelector("#homeQuickSimpleBtn");
+    if (hsBtn) hsBtn.addEventListener("click", () => { if (window.SD_PREFS) window.SD_PREFS.applyPreset("simple"); });
+    const brExp = main.querySelector("#sdBrExportBtn");
+    if (brExp) brExp.addEventListener("click", () => {
+      if (window.SD_AUTH && window.SD_AUTH.exportCurrentUser) window.SD_AUTH.exportCurrentUser();
+      try { localStorage.setItem("sd_backup_remind_ts", String(Date.now())); } catch {}
+      const bar = main.querySelector("#sdBackupRemindBar"); if (bar) bar.remove();
+    });
+    const brLog = main.querySelector("#sdBrLoginBtn");
+    if (brLog) brLog.addEventListener("click", () => { if (window.SD_AUTH) window.SD_AUTH.openModal("register"); });
+    const brLat = main.querySelector("#sdBrLaterBtn");
+    if (brLat) brLat.addEventListener("click", () => {
+      try { localStorage.setItem("sd_backup_remind_ts", String(Date.now())); } catch {}
+      const bar = main.querySelector("#sdBackupRemindBar"); if (bar) bar.remove();
+    });
+    const onbSkip = main.querySelector("#sdOnboardSkipBtn");
+    if (onbSkip) onbSkip.addEventListener("click", () => {
+      try { localStorage.setItem("sd_onboard_done_v1", "1"); } catch {}
+      const card = main.querySelector("#sdOnboardCard"); if (card) card.remove();
+    });
+    main.querySelectorAll("[data-onb]").forEach(btn => btn.addEventListener("click", () => {
+      try { localStorage.setItem("sd_onboard_done_v1", "1"); } catch {}
+      const mode = btn.dataset.onb;
+      if (mode === "beginner") openChapter("ch01", "study");
+      else if (mode === "memorizing") openView("memorize");
+      else if (mode === "reviewing") openView("analytics");
+    }));
   }
 
   // ---------- صفحة أين أجد المسألة؟ ----------
@@ -708,10 +915,38 @@
     if (view !== "planner" && window.SD_PLANNER && window.SD_PLANNER.deactivate) {
       window.SD_PLANNER.deactivate();
     }
+    if (view !== "halaqah" && window.SD_HALAQAH && window.SD_HALAQAH.deactivate) {
+      window.SD_HALAQAH.deactivate();
+    }
+    if (view !== "analytics" && window.SD_ANALYTICS && window.SD_ANALYTICS.deactivate) {
+      window.SD_ANALYTICS.deactivate();
+    }
+    if (view !== "explorer" && window.SD_EXPLORER && window.SD_EXPLORER.deactivate) {
+      window.SD_EXPLORER.deactivate();
+    }
+    if (view !== "usul-readers" && window.SD_USUL_READERS && window.SD_USUL_READERS.deactivate) {
+      window.SD_USUL_READERS.deactivate();
+    }
+    if (view !== "faraid" && window.SD_FARAID && window.SD_FARAID.deactivate) {
+      window.SD_FARAID.deactivate();
+    }
+    if (view !== "tahrirat" && window.SD_TAHRIRAT && window.SD_TAHRIRAT.deactivate) {
+      window.SD_TAHRIRAT.deactivate();
+    }
     renderSidebar();
+    try {
+      const targetHash = `#${view}`;
+      if (location.hash !== targetHash) history.replaceState(null, "", targetHash);
+    } catch {}
     const main = document.getElementById("mainContent");
     if (view === "home") renderHome();
     else if (view === "planner" && window.SD_PLANNER) window.SD_PLANNER.render(main);
+    else if (view === "halaqah" && window.SD_HALAQAH) window.SD_HALAQAH.render(main);
+    else if (view === "analytics" && window.SD_ANALYTICS) window.SD_ANALYTICS.render(main);
+    else if (view === "explorer" && window.SD_EXPLORER) window.SD_EXPLORER.render(main);
+    else if (view === "usul-readers" && window.SD_USUL_READERS) window.SD_USUL_READERS.render(main);
+    else if (view === "faraid" && window.SD_FARAID) window.SD_FARAID.render(main);
+    else if (view === "tahrirat" && window.SD_TAHRIRAT) window.SD_TAHRIRAT.render(main);
     else if (view === "memorize" && window.SD_MEMORIZE) window.SD_MEMORIZE.render(main);
     else if (view === "buhur" && window.SD_BUHUR_UI) window.SD_BUHUR_UI.render(main);
     else if (view === "buhur-flash" && window.SD_BUHUR_FLASH) window.SD_BUHUR_FLASH.renderStandalone(main);
@@ -735,7 +970,29 @@
     if (window.SD_PLANNER && window.SD_PLANNER.deactivate) {
       window.SD_PLANNER.deactivate();
     }
+    if (window.SD_HALAQAH && window.SD_HALAQAH.deactivate) {
+      window.SD_HALAQAH.deactivate();
+    }
+    if (window.SD_ANALYTICS && window.SD_ANALYTICS.deactivate) {
+      window.SD_ANALYTICS.deactivate();
+    }
+    if (window.SD_EXPLORER && window.SD_EXPLORER.deactivate) {
+      window.SD_EXPLORER.deactivate();
+    }
+    if (window.SD_USUL_READERS && window.SD_USUL_READERS.deactivate) {
+      window.SD_USUL_READERS.deactivate();
+    }
+    if (window.SD_FARAID && window.SD_FARAID.deactivate) {
+      window.SD_FARAID.deactivate();
+    }
+    if (window.SD_TAHRIRAT && window.SD_TAHRIRAT.deactivate) {
+      window.SD_TAHRIRAT.deactivate();
+    }
     renderSidebar();
+    try {
+      const targetHash = `#ch:${id}`;
+      if (location.hash !== targetHash) history.replaceState(null, "", targetHash);
+    } catch {}
     renderChapter();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -797,35 +1054,52 @@
   function setupSearch() {
     const input = document.getElementById("searchInput");
     const box = document.getElementById("searchResults");
-    const index = buildSearchIndex();
+    let index = null;
+    let debounceTimer = null;
 
+    const getIndex = () => {
+      if (!index) index = buildSearchIndex();
+      return index;
+    };
+
+    input.addEventListener("focus", () => { getIndex(); });
     input.addEventListener("input", () => {
-      const q = normalizeAr(input.value);
-      if (q.length < 2) { box.classList.add("hidden"); return; }
-      const hits = index.filter(d => d.norm.includes(q)).slice(0, 14);
-      if (!hits.length) {
-        box.innerHTML = `<div class="search-empty">لا توجد نتائج مطابقة لـ «${escapeHtml(input.value)}»</div>`;
-      } else {
-        box.innerHTML = hits.map(h => `
-          <button class="search-item" data-ch="${h.chId}" data-tab="${h.tab}">
-            <div class="search-item-meta">${h.meta}</div>
-            <div class="search-item-title">${h.title}</div>
-            <div class="search-item-snippet">${escapeHtml(h.text.slice(0, 110))}...</div>
-          </button>
-        `).join("");
-        box.querySelectorAll(".search-item").forEach(item => {
-          item.addEventListener("click", () => {
-            openChapter(item.dataset.ch, item.dataset.tab);
-            box.classList.add("hidden");
-            input.value = "";
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        const q = normalizeAr(input.value);
+        if (q.length < 2) { box.classList.add("hidden"); return; }
+        const hits = getIndex().filter(d => d.norm.includes(q)).slice(0, 14);
+        if (!hits.length) {
+          box.innerHTML = `<div class="search-empty">لا توجد نتائج مطابقة لـ «${escapeHtml(input.value)}»</div>`;
+        } else {
+          box.innerHTML = hits.map(h => `
+            <button class="search-item" data-ch="${h.chId}" data-tab="${h.tab}">
+              <div class="search-item-meta">${h.meta}</div>
+              <div class="search-item-title">${h.title}</div>
+              <div class="search-item-snippet">${escapeHtml(h.text.slice(0, 110))}...</div>
+            </button>
+          `).join("");
+          box.querySelectorAll(".search-item").forEach(item => {
+            item.addEventListener("click", () => {
+              openChapter(item.dataset.ch, item.dataset.tab);
+              box.classList.add("hidden");
+              input.value = "";
+            });
           });
-        });
-      }
-      box.classList.remove("hidden");
+        }
+        box.classList.remove("hidden");
+      }, 120);
     });
 
     document.addEventListener("click", e => {
       if (!e.target.closest(".topbar-search")) box.classList.add("hidden");
+    });
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape") {
+        box.classList.add("hidden");
+        const pd = document.getElementById("printDropdown");
+        if (pd) pd.classList.add("hidden");
+      }
     });
   }
 
@@ -862,7 +1136,7 @@
             <div class="hero-kicker">جامعة الأزهر • كلية القرآن الكريم للقراءات وعلومها</div>
             <div class="hero-tag">القراءات المتواترة نظريًّا • الشرح الشامل المبسّط والتدريبات</div>
             <h1>الشاطبيّة والدُّرّة</h1>
-            <div class="hero-sub">الجزء الأول: المقدّمتان كاملتين إلى نهاية باب الهمزتين من كلمة</div>
+            <div class="hero-sub">الموسوعة الكاملة: الأصول (٢١ بابًا) وفرش الحروف (١١٤ سورة) والبحور الزاخرة (٢٧٩ ربعًا)</div>
             <div class="hero-verse">«وَسَمَّيْتُهَا حِرْزَ الْأَمَانِي تَيَمُّنًا • وَوَجْهَ التَّهَانِي فَاهْنِهِ مُتَقَبِّلَا»</div>
             <div class="hero-verse-ref">الشاطبية، البيت ٧٠</div>
             <div class="hero-sources">
@@ -938,7 +1212,7 @@
     });
     document.getElementById("goHome").addEventListener("click", () => openView("home"));
 
-    document.querySelectorAll(".quick-btn").forEach(btn => {
+    document.querySelectorAll(".quick-btn[data-view]").forEach(btn => {
       btn.addEventListener("click", () => {
         openView(btn.dataset.view);
         if (window.innerWidth <= 900) {
@@ -946,6 +1220,12 @@
         }
       });
     });
+    const prefsSideBtn = document.getElementById("prefsSideBtn");
+    if (prefsSideBtn) {
+      prefsSideBtn.addEventListener("click", () => {
+        if (window.SD_PREFS) window.SD_PREFS.openModal();
+      });
+    }
 
     document.getElementById("fontInc").addEventListener("click", () => {
       STATE.fontSize = Math.min(22, STATE.fontSize + 1);
@@ -957,6 +1237,66 @@
       saveFontSize(STATE.fontSize);
       document.documentElement.style.setProperty("--base-size", STATE.fontSize + "px");
     });
+
+    // الوضع الليلي / النهاري (محفوظ محليًا)
+    const palBtn = document.getElementById("paletteBtn");
+    if (palBtn) palBtn.addEventListener("click", () => { if (window.SD_PALETTE) window.SD_PALETTE.open(); });
+
+    const themeBtn = document.getElementById("themeToggle");
+    const applyTheme = mode => {
+      const isDark = mode === "dark";
+      document.documentElement.classList.toggle("theme-dark", isDark);
+      if (themeBtn) {
+        themeBtn.textContent = isDark ? "☀️" : "🌙";
+        themeBtn.title = isDark ? "التبديل إلى الوضع النهاري" : "التبديل إلى الوضع الليلي";
+      }
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) metaTheme.setAttribute("content", isDark ? "#0d1b28" : "#13293d");
+    };
+    let savedTheme = "";
+    try { savedTheme = localStorage.getItem("sd_theme") || ""; } catch {}
+    if (!savedTheme && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+      savedTheme = "dark";
+    }
+    applyTheme(savedTheme || "light");
+    if (themeBtn) {
+      themeBtn.addEventListener("click", () => {
+        const next = document.documentElement.classList.contains("theme-dark") ? "light" : "dark";
+        try { localStorage.setItem("sd_theme", next); } catch {}
+        applyTheme(next);
+      });
+    }
+
+    // شريط التنقل السفلي للموبايل والآيباد + مخصِّص الشاشة البسيط
+    if (window.SD_PREFS && window.SD_PREFS.init) {
+      window.SD_PREFS.init({
+        openView,
+        getCurrentView: () => STATE.view,
+        onChange: () => { if (STATE.view === "home") renderHome(); }
+      });
+    } else {
+      document.querySelectorAll(".mbn-btn").forEach(btn => {
+        btn.addEventListener("click", () => { openView(btn.dataset.mbnView); });
+      });
+    }
+
+    // زر تثبيت التطبيق (PWA Install Prompt)
+    let deferredInstallPrompt = null;
+    const installBtn = document.getElementById("pwaInstallBtn");
+    window.addEventListener("beforeinstallprompt", e => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      if (installBtn) installBtn.classList.remove("hidden");
+    });
+    if (installBtn) {
+      installBtn.addEventListener("click", async () => {
+        if (!deferredInstallPrompt) return;
+        deferredInstallPrompt.prompt();
+        try { await deferredInstallPrompt.userChoice; } catch {}
+        deferredInstallPrompt = null;
+        installBtn.classList.add("hidden");
+      });
+    }
 
     const printBtn = document.getElementById("printBtn");
     const printDrop = document.getElementById("printDropdown");
@@ -977,7 +1317,16 @@
 
     setupSearch();
     renderSidebar();
-    renderHome();
+    // فتح نفس القسم المحفوظ في الرابط (#hash) عند التحديث أو حفظ إشارة مرجعية
+    const h = (location.hash || "").replace(/^#/, "");
+    const knownViews = ["home", "memorize", "flashcards", "buhur-flash", "buhur", "planner", "halaqah", "analytics", "explorer", "usul-readers", "faraid", "tahrirat", "issue-map", "symbols-ref", "sources"];
+    if (h.startsWith("ch:") && getChapterById(h.slice(3))) {
+      openChapter(h.slice(3), "study");
+    } else if (knownViews.includes(h) && h !== "home") {
+      openView(h);
+    } else {
+      renderHome();
+    }
   }
 
   document.addEventListener("DOMContentLoaded", init);
